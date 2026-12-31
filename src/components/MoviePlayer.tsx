@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Film, FolderOpen, Link2, Plus, X } from 'lucide-react';
 import { UI_COPY } from '../shared/mstarData.ts';
 import type { Language, MovieDef } from '../shared/types.ts';
-import { deriveTitleFromFilename, parseVideoLink } from '../utils/videoSource.ts';
+import { parseVideoLink } from '../utils/videoSource.ts';
 import {
   describeMediaError,
   formatBytes,
@@ -165,16 +165,18 @@ export function MoviePlayer({
     }
   }, [media]);
 
-  const handleChooseFile = () => {
-    setMenuOpen(false);
+  const handleChooseFileLabelClick = () => {
     setLinkOpen(false);
     setLinkError('');
-    fileInputRef.current?.click();
+    window.setTimeout(() => {
+      setMenuOpen(false);
+    }, 100);
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
+    setMenuOpen(false);
     if (!file) return;
 
     emitLog(
@@ -186,10 +188,12 @@ export function MoviePlayer({
     const url = URL.createObjectURL(file);
     objectUrlRef.current = url;
     setVideoError(false);
+    setLinkOpen(false);
+    setLinkError('');
     setMedia({
       kind: 'file',
       src: url,
-      title: deriveTitleFromFilename(file.name),
+      title: file.name,
     });
   };
 
@@ -257,11 +261,12 @@ export function MoviePlayer({
       aria-label={activeTitle}
       className="relative rounded-2xl border border-white/10 bg-[#101A30] overflow-visible shadow-[0_10px_28px_rgba(4,8,18,0.55)]"
     >
-      {/* Hidden device video file picker */}
+      {/* Hidden device video file picker (sr-only, not display:none, for Android PWA compatibility) */}
       <input
+        id="movie-file-input"
         ref={fileInputRef}
         type="file"
-        accept="video/*"
+        accept="video/*,.mp4,.mkv,.mov,.webm"
         onChange={handleFileChange}
         className="sr-only"
         aria-label={pCopy.chooseFile}
@@ -355,15 +360,24 @@ export function MoviePlayer({
                 aria-label={pCopy.addVideo}
                 className="absolute right-0 top-11 z-40 w-52 rounded-2xl bg-[#141F36] border border-white/15 p-1.5 shadow-[0_14px_32px_rgba(0,0,0,0.55)]"
               >
-                <button
-                  type="button"
+                <label
+                  htmlFor="movie-file-input"
                   role="menuitem"
-                  onClick={handleChooseFile}
+                  tabIndex={0}
+                  onClick={handleChooseFileLabelClick}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      fileInputRef.current?.click();
+                      handleChooseFileLabelClick();
+                    }
+                  }}
+                  data-testid="choose-file-label"
                   className="w-full min-h-[44px] px-3 rounded-xl hover:bg-[#1A2742] text-left text-sm font-medium text-[#F4F1EA] flex items-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A]"
                 >
                   <FolderOpen className="w-4 h-4 text-[#F2C15A] shrink-0" />
                   <span className="truncate">{pCopy.chooseFile}</span>
-                </button>
+                </label>
                 <button
                   type="button"
                   role="menuitem"
