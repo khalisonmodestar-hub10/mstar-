@@ -131,10 +131,11 @@ export function MoviePlayer({
   useEffect(() => {
     if (!menuOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
-      if (
-        menuContainerRef.current &&
-        !menuContainerRef.current.contains(event.target as Node)
-      ) {
+      const target = event.target as Node | null;
+      if (target && fileInputRef.current?.contains(target)) {
+        return;
+      }
+      if (menuContainerRef.current && !menuContainerRef.current.contains(target)) {
         setMenuOpen(false);
       }
     };
@@ -151,6 +152,19 @@ export function MoviePlayer({
     };
   }, [menuOpen]);
 
+  // React 19 only attaches non-delegated "cancel" listeners on <dialog>, not <input type="file">
+  useEffect(() => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    const onNativeCancel = () => {
+      setMenuOpen(false);
+    };
+    input.addEventListener('cancel', onNativeCancel);
+    return () => {
+      input.removeEventListener('cancel', onNativeCancel);
+    };
+  }, []);
+
   // Reset playback error and attempt play only when switching the active source
   useEffect(() => {
     setVideoError(false);
@@ -165,19 +179,14 @@ export function MoviePlayer({
     }
   }, [media]);
 
-  const handleChooseFileLabelClick = () => {
-    setLinkOpen(false);
-    setLinkError('');
-    window.setTimeout(() => {
-      setMenuOpen(false);
-    }, 100);
-  };
-
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
+    const input = event.currentTarget;
+    const file = input.files?.[0];
     setMenuOpen(false);
-    if (!file) return;
+    if (!file) {
+      input.value = '';
+      return;
+    }
 
     emitLog(
       'file',
@@ -187,6 +196,7 @@ export function MoviePlayer({
     revokeObjectUrl();
     const url = URL.createObjectURL(file);
     objectUrlRef.current = url;
+    input.value = '';
     setVideoError(false);
     setLinkOpen(false);
     setLinkError('');
@@ -364,12 +374,10 @@ export function MoviePlayer({
                   htmlFor="movie-file-input"
                   role="menuitem"
                   tabIndex={0}
-                  onClick={handleChooseFileLabelClick}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
                       fileInputRef.current?.click();
-                      handleChooseFileLabelClick();
                     }
                   }}
                   data-testid="choose-file-label"
