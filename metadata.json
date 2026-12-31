@@ -1,0 +1,6 @@
+{
+  "name": "Mstar",
+  "description": "A calm night-time friendship app where people connect in small 5-person mood rooms with live chat, auto-translation in Kiswahili and English, and quiet movie nights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

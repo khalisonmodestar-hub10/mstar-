@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-navy-950: #0B1221;
+  --color-navy-900: #101A30;
+  --color-navy-850: #141F36;
+  --color-navy-800: #1A2742;
+  --color-gold-400: #F7CE72;
+  --color-gold-500: #F2C15A;
+  --color-gold-600: #D9A53E;
+  --color-cream-50: #F4F1EA;
+  --color-slate-night: #9AA8C4;
+}
+
+@layer base {
+  html {
+    background-color: #0B1221;
+    color: #F4F1EA;
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #0B1221;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(242, 193, 90, 0.08), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 85% 20%, rgba(44, 72, 128, 0.22), transparent 65%);
+    background-attachment: fixed;
+    color: #F4F1EA;
+    overflow-x: hidden;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Gentle cinematic slow pan for ambient movie area */
+@keyframes mstar-kenburns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.mstar-cinema-pan {
+  animation: mstar-kenburns 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mstar-cinema-paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mstar-cinema-pan {
+    animation: none;
+  }
+}
+
+/* Soft twinkle for sparse night sky stars */
+@keyframes mstar-twinkle {
+  0%, 100% { opacity: 0.28; transform: scale(1); }
+  50% { opacity: 0.92; transform: scale(1.15); }
+}
+
+.mstar-star-twinkle {
+  animation: mstar-twinkle 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mstar-star-twinkle {
+    animation: none;
+  }
+}
+
+/* Safe area padding for mobile bottom nav */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Clean custom dark scrollbar inside chat */
+.mstar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.mstar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.mstar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(154, 168, 196, 0.22);
+  border-radius: 9999px;
+}
+.mstar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(242, 193, 90, 0.35);
+}
