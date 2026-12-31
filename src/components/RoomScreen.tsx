@@ -315,7 +315,7 @@ export function RoomScreen({
         style={mobileShellStyle}
         data-testid="room-screen-shell"
         data-keyboard-open={isKeyboardOpen ? 'true' : 'false'}
-        className="fixed inset-x-0 z-40 h-[100dvh] flex flex-col bg-[#0B1221] overflow-hidden px-3 pt-2 pb-2 lg:static lg:inset-auto lg:z-auto lg:h-auto lg:overflow-visible lg:block lg:max-w-6xl lg:mx-auto lg:px-8 lg:pt-4 lg:pb-10"
+        className="fixed inset-x-0 z-40 h-[100dvh] flex flex-col bg-[#0B1221] overflow-hidden px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:static lg:inset-auto lg:z-auto lg:h-auto lg:overflow-visible lg:block lg:max-w-6xl lg:mx-auto lg:px-8 lg:pt-4 lg:pb-10"
       >
         {/* Compact Room Subheader */}
         <div

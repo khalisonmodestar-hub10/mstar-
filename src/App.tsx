@@ -23,6 +23,7 @@ import type {
 } from './shared/types.ts';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LanguageScreen } from './components/LanguageScreen.tsx';
+import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { GoldStarBadge, MstarLogo } from './components/MstarLogo.tsx';
 import { MoviePickerModal, PrivateRoomModal } from './components/Modals.tsx';
 import { PremiumScreen } from './components/PremiumScreen.tsx';
@@ -572,9 +573,9 @@ export default function App() {
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#0B1221] text-[#F4F1EA]">
-      {/* Compact Top Bar (<= 52px mobile, clean 3-zone contract desktop) */}
-      <header className="sticky top-0 z-30 h-[52px] sm:h-[60px] bg-[#0B1221]/90 backdrop-blur-md border-b border-white/8">
-        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
+      {/* Compact Top Bar (<= 52px mobile, clean 3-zone contract desktop, notch-safe in standalone PWA) */}
+      <header className="sticky top-0 z-30 pt-safe bg-[#0B1221]/90 backdrop-blur-md border-b border-white/8">
+        <div className="max-w-6xl mx-auto h-[52px] sm:h-[60px] px-4 sm:px-6 lg:px-8 px-safe flex items-center justify-between gap-3 sm:gap-6">
           <button
             type="button"
             onClick={() => setScreen('home')}
@@ -619,16 +620,19 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Language Toggle Primary Control */}
-          <button
-            type="button"
-            onClick={handleToggleLanguage}
-            aria-label={copy.switchLang}
-            className="min-h-[38px] px-3.5 rounded-xl bg-[#141F36] hover:bg-[#1A2742] border border-white/10 text-xs font-semibold text-[#F4F1EA] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A]"
-          >
-            <Globe className="w-3.5 h-3.5 text-[#F2C15A]" />
-            <span>{lang === 'sw' ? 'SW / EN' : 'EN / SW'}</span>
-          </button>
+          {/* PWA Install & Language Toggle Controls */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton lang={lang} />
+            <button
+              type="button"
+              onClick={handleToggleLanguage}
+              aria-label={copy.switchLang}
+              className="min-h-[38px] px-2.5 sm:px-3.5 rounded-xl bg-[#141F36] hover:bg-[#1A2742] border border-white/10 text-xs font-semibold text-[#F4F1EA] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A]"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#F2C15A]" />
+              <span>{lang === 'sw' ? 'SW / EN' : 'EN / SW'}</span>
+            </button>
+          </div>
         </div>
       </header>
 

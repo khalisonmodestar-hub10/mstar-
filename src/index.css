@@ -20,6 +20,8 @@
     color: #F4F1EA;
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -31,6 +33,8 @@
     background-attachment: fixed;
     color: #F4F1EA;
     overflow-x: hidden;
+    overscroll-behavior: none;
+    overscroll-behavior-y: none;
   }
 
   h1, h2, .font-display {
@@ -83,9 +87,18 @@
   }
 }
 
-/* Safe area padding for mobile bottom nav */
+/* Safe area padding for notches and home indicators in standalone PWA mode */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.px-safe {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
 }
 
 /* Clean custom dark scrollbar inside chat */
