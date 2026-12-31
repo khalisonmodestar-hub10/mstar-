@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Trash2, X } from 'lucide-react';
+import { Check, Copy, LogOut, Trash2, X } from 'lucide-react';
 import type { Language } from '../shared/types.ts';
 import {
   MAX_LOG_ENTRIES,
@@ -15,6 +15,7 @@ interface RoomLogPanelProps {
   entries: RoomLogEntry[];
   onClear: () => void;
   onClose: () => void;
+  onExitOwner?: () => void;
 }
 
 const LOG_COPY = {
@@ -26,6 +27,7 @@ const LOG_COPY = {
     clear: 'Clear',
     close: 'Funga',
     empty: 'Hakuna kumbukumbu bado.',
+    exitOwner: 'Toka Owner',
   },
   en: {
     title: 'Room Log',
@@ -35,6 +37,7 @@ const LOG_COPY = {
     clear: 'Clear',
     close: 'Close',
     empty: 'No log entries yet.',
+    exitOwner: 'Toka Owner',
   },
 } as const;
 
@@ -74,6 +77,7 @@ export function RoomLogPanel({
   entries,
   onClear,
   onClose,
+  onExitOwner,
 }: RoomLogPanelProps) {
   const copy = LOG_COPY[lang];
   const [copied, setCopied] = useState(false);
@@ -166,12 +170,12 @@ export function RoomLogPanel({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCopy}
               data-testid="copy-log-button"
-              className="flex-1 sm:flex-none justify-center min-h-[36px] px-3 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              className="flex-1 sm:flex-none justify-center min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? copy.copied : copy.copy}</span>
@@ -180,11 +184,22 @@ export function RoomLogPanel({
               type="button"
               onClick={onClear}
               data-testid="clear-log-button"
-              className="flex-1 sm:flex-none justify-center min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-[#E5E2DA] text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              className="flex-1 sm:flex-none justify-center min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-[#E5E2DA] text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5 text-[#F7B267]" />
               <span>{copy.clear}</span>
             </button>
+            {onExitOwner && (
+              <button
+                type="button"
+                onClick={onExitOwner}
+                data-testid="exit-owner-button"
+                className="justify-center min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-white/6 hover:bg-white/14 border border-white/10 text-[#C4CEE0] hover:text-[#F4F1EA] text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 text-[#9AA8C4]" />
+                <span>{copy.exitOwner}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

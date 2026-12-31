@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Globe, Home, MessageCircle, Star } from 'lucide-react';
 import { MOODS, MOVIES, ROOM_COMPANIONS, SEED_MESSAGES, UI_COPY } from './shared/mstarData.ts';
 import {
@@ -28,6 +29,12 @@ import { GoldStarBadge, MstarLogo } from './components/MstarLogo.tsx';
 import { MoviePickerModal, PrivateRoomModal } from './components/Modals.tsx';
 import { PremiumScreen } from './components/PremiumScreen.tsx';
 import { RoomScreen } from './components/RoomScreen.tsx';
+import {
+  OWNER_LONG_PRESS_MS,
+  checkOwnerPin,
+  readOwnerMode,
+  writeOwnerMode,
+} from './utils/ownerMode.ts';
 
 const STORAGE_KEYS = {
   lang: 'mstar_lang',
@@ -87,6 +94,12 @@ export default function App() {
       return false;
     }
   });
+
+  const [isOwner, setIsOwner] = useState<boolean>(() => readOwnerMode());
+  const [pinPromptOpen, setPinPromptOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState('');
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressFiredRef = useRef(false);
 
   // Active room state
   const [activeMoodId, setActiveMoodId] = useState<MoodId>('lonely');
@@ -562,6 +575,53 @@ export default function App() {
     }
   };
 
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearLongPress();
+    };
+  }, [clearLongPress]);
+
+  const handleLogoPointerDown = () => {
+    longPressFiredRef.current = false;
+    clearLongPress();
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressFiredRef.current = true;
+      setPinDraft('');
+      setPinPromptOpen(true);
+    }, OWNER_LONG_PRESS_MS);
+  };
+
+  const handleLogoClick = () => {
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
+      return;
+    }
+    setScreen('home');
+  };
+
+  const handlePinSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (checkOwnerPin(pinDraft)) {
+      writeOwnerMode(true);
+      setIsOwner(true);
+    }
+    setPinDraft('');
+    setPinPromptOpen(false);
+  };
+
+  const handleExitOwner = useCallback(() => {
+    writeOwnerMode(false);
+    setIsOwner(false);
+  }, []);
+
   if (screen === 'language') {
     return (
       <LanguageScreen
@@ -578,8 +638,18 @@ export default function App() {
         <div className="max-w-6xl mx-auto h-[52px] sm:h-[60px] px-4 sm:px-6 lg:px-8 px-safe flex items-center justify-between gap-3 sm:gap-6">
           <button
             type="button"
-            onClick={() => setScreen('home')}
-            className="flex items-center cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#F2C15A] rounded-lg"
+            onClick={handleLogoClick}
+            onPointerDown={handleLogoPointerDown}
+            onPointerUp={clearLongPress}
+            onPointerLeave={clearLongPress}
+            onPointerCancel={clearLongPress}
+            onContextMenu={(event) => {
+              if (longPressTimerRef.current !== null || longPressFiredRef.current) {
+                event.preventDefault();
+              }
+            }}
+            data-testid="mstar-header-logo"
+            className="flex items-center cursor-pointer whitespace-nowrap shrink-0 select-none touch-manipulation focus-visible:outline-2 focus-visible:outline-[#F2C15A] rounded-lg"
             aria-label={copy.brand}
           >
             <MstarLogo size="sm" />
@@ -672,6 +742,8 @@ export default function App() {
             onOpenMoviePicker={() => setMoviePickerOpen(true)}
             onOpenPremium={() => setScreen('premium')}
             onSelectMovieQuick={handleChangeMovie}
+            isOwner={isOwner}
+            onExitOwner={handleExitOwner}
           />
         )}
 
@@ -766,6 +838,62 @@ export default function App() {
           <span>{toast}</span>
         </div>
       )}
+
+      {/* Hidden PIN prompt (no hints or owner wording) */}
+      {pinPromptOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-[#060A14]/75 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="PIN"
+            data-testid="pin-prompt-dialog"
+            onClick={() => {
+              setPinDraft('');
+              setPinPromptOpen(false);
+            }}
+          >
+            <form
+              onSubmit={handlePinSubmit}
+              onClick={(event) => event.stopPropagation()}
+              className="w-full max-w-[260px] rounded-2xl bg-[#141F36] border border-white/12 p-4 shadow-[0_20px_50px_rgba(0,0,0,0.6)] flex flex-col gap-3"
+            >
+              <label htmlFor="mstar-pin-input" className="text-xs font-medium text-[#C4CEE0]">
+                PIN
+              </label>
+              <input
+                id="mstar-pin-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                autoFocus
+                value={pinDraft}
+                onChange={(event) => setPinDraft(event.target.value)}
+                className="w-full min-h-[42px] px-3 rounded-xl bg-[#0B1221] border border-white/12 focus:border-[#F2C15A] text-sm text-[#F4F1EA] tracking-widest focus:outline-none"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinDraft('');
+                    setPinPromptOpen(false);
+                  }}
+                  className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-medium text-[#C4CEE0] cursor-pointer"
+                >
+                  {lang === 'sw' ? 'Ghairi' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[36px] px-3.5 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-xs font-semibold text-[#0B1221] cursor-pointer"
+                >
+                  OK
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

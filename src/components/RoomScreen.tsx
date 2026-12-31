@@ -45,6 +45,8 @@ interface RoomScreenProps {
   onOpenMoviePicker: () => void;
   onOpenPremium: () => void;
   onSelectMovieQuick: (movieId: string) => void;
+  isOwner?: boolean;
+  onExitOwner?: () => void;
 }
 
 const LOG_BUTTON_LABEL: Record<Language, string> = {
@@ -73,6 +75,8 @@ export function RoomScreen({
   onOpenMoviePicker,
   onOpenPremium,
   onSelectMovieQuick,
+  isOwner = false,
+  onExitOwner,
 }: RoomScreenProps) {
   const copy = UI_COPY[lang];
   const [draft, setDraft] = useState('');
@@ -100,16 +104,37 @@ export function RoomScreen({
   const recentlySentTextsRef = useRef<string[]>([]);
   const roomCode = privateCode || mood.id;
 
-  const appendLog = useCallback((category: LogCategory, message: string) => {
-    const id = logIdRef.current++;
-    setLogEntries((prev) =>
-      appendLogEntry(prev, { id, category, message }, MAX_LOG_ENTRIES),
-    );
-  }, []);
+  const appendLog = useCallback(
+    (category: LogCategory, message: string) => {
+      if (!isOwner) return;
+      const id = logIdRef.current++;
+      setLogEntries((prev) =>
+        appendLogEntry(prev, { id, category, message }, MAX_LOG_ENTRIES),
+      );
+    },
+    [isOwner],
+  );
+
+  // Immediately clear and hide log panel when exiting owner mode
+  useEffect(() => {
+    if (!isOwner) {
+      setLogOpen(false);
+      setLogEntries([]);
+      prevMembersRef.current = null;
+      seenMessageIdsRef.current.clear();
+      recentlySentTextsRef.current = [];
+    }
+  }, [isOwner]);
 
   const handleClearLog = useCallback(() => {
     setLogEntries([]);
   }, []);
+
+  const handleExitOwner = useCallback(() => {
+    setLogOpen(false);
+    setLogEntries([]);
+    onExitOwner?.();
+  }, [onExitOwner]);
 
   // Track mobile (< 1024px) breakpoint cleanly so desktop layout never receives mobile viewport styles
   useEffect(() => {
@@ -206,8 +231,9 @@ export function RoomScreen({
     };
   }, [appendLog]);
 
-  // Log room code on join / switch
+  // Log room code on join / switch (owner mode only)
   useEffect(() => {
+    if (!isOwner) return;
     const label = isPrivate && privateName ? `${privateName} (${roomCode})` : roomCode;
     appendLog(
       'room',
@@ -216,19 +242,24 @@ export function RoomScreen({
     return () => {
       appendLog('room', `Left room: ${roomCode}`);
     };
-  }, [roomCode, isPrivate, privateName, appendLog]);
+  }, [isOwner, roomCode, isPrivate, privateName, appendLog]);
 
-  // Log WebSocket connection transitions
+  // Log WebSocket connection transitions (owner mode only)
   const prevWsRef = useRef<boolean>(wsConnected);
   useEffect(() => {
+    if (!isOwner) {
+      prevWsRef.current = wsConnected;
+      return;
+    }
     if (prevWsRef.current !== wsConnected) {
       prevWsRef.current = wsConnected;
       appendLog('room', `Connection status: ${wsConnected ? 'connected' : 'offline'} (room=${roomCode})`);
     }
-  }, [wsConnected, roomCode, appendLog]);
+  }, [isOwner, wsConnected, roomCode, appendLog]);
 
-  // Log members joining and leaving
+  // Log members joining and leaving (owner mode only)
   useEffect(() => {
+    if (!isOwner) return;
     const currentMap = new Map<string, RoomMember>();
     for (const member of members) {
       currentMap.set(member.id, member);
@@ -256,10 +287,11 @@ export function RoomScreen({
     }
 
     prevMembersRef.current = currentMap;
-  }, [members, appendLog]);
+  }, [isOwner, members, appendLog]);
 
-  // Log every chat message received
+  // Log every chat message received (owner mode only)
   useEffect(() => {
+    if (!isOwner) return;
     const seen = seenMessageIdsRef.current;
     for (const msg of messages) {
       if (seen.has(msg.id)) continue;
@@ -279,7 +311,7 @@ export function RoomScreen({
         appendLog('chat', `Message received: ${msg.senderName}: "${text}"`);
       }
     }
-  }, [messages, currentUserId, appendLog]);
+  }, [isOwner, messages, currentUserId, appendLog]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -362,23 +394,25 @@ export function RoomScreen({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setLogOpen(true)}
-            data-testid="room-log-button"
-            aria-label={LOG_BUTTON_LABEL[lang]}
-            className={`rounded-xl bg-[#141F36] hover:bg-[#1A2742] border border-white/12 text-[#F2C15A] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
-              isKeyboardOpen ? 'min-h-[34px] px-2.5 lg:min-h-[40px] lg:px-3' : 'min-h-[36px] px-2.5 lg:min-h-[40px] lg:px-3'
-            }`}
-          >
-            <ScrollText className="w-3.5 h-3.5" />
-            <span>{LOG_BUTTON_LABEL[lang]}</span>
-            {logEntries.length > 0 && (
-              <span className="text-[10px] font-mono tabular-nums text-[#C4CEE0]">
-                {logEntries.length}
-              </span>
-            )}
-          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => setLogOpen(true)}
+              data-testid="room-log-button"
+              aria-label={LOG_BUTTON_LABEL[lang]}
+              className={`rounded-xl bg-[#141F36] hover:bg-[#1A2742] border border-white/12 text-[#F2C15A] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
+                isKeyboardOpen ? 'min-h-[34px] px-2.5 lg:min-h-[40px] lg:px-3' : 'min-h-[36px] px-2.5 lg:min-h-[40px] lg:px-3'
+              }`}
+            >
+              <ScrollText className="w-3.5 h-3.5" />
+              <span>{LOG_BUTTON_LABEL[lang]}</span>
+              {logEntries.length > 0 && (
+                <span className="text-[10px] font-mono tabular-nums text-[#C4CEE0]">
+                  {logEntries.length}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Main Layout: viewport-fitted flex column on mobile (sticky player -> chat), 2-column desktop */}
@@ -392,7 +426,7 @@ export function RoomScreen({
                 isPremium={isPremium}
                 onOpenPicker={onOpenMoviePicker}
                 compact={isMobileLayout && isKeyboardOpen}
-                onLog={appendLog}
+                onLog={isOwner ? appendLog : undefined}
               />
             </div>
 
@@ -738,15 +772,18 @@ export function RoomScreen({
         </div>
       </div>
 
-      {/* Live Debug Log Panel (sibling so opening/closing never unmounts MoviePlayer) */}
-      <RoomLogPanel
-        open={logOpen}
-        lang={lang}
-        roomLabel={roomCode}
-        entries={logEntries}
-        onClear={handleClearLog}
-        onClose={() => setLogOpen(false)}
-      />
+      {/* Live Debug Log Panel (owner mode only; sibling so opening/closing never unmounts MoviePlayer) */}
+      {isOwner && (
+        <RoomLogPanel
+          open={logOpen}
+          lang={lang}
+          roomLabel={roomCode}
+          entries={logEntries}
+          onClear={handleClearLog}
+          onClose={() => setLogOpen(false)}
+          onExitOwner={handleExitOwner}
+        />
+      )}
     </>
   );
 }
