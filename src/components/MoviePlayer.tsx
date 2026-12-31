@@ -3,12 +3,21 @@ import { Film, FolderOpen, Link2, Plus, X } from 'lucide-react';
 import { UI_COPY } from '../shared/mstarData.ts';
 import type { Language, MovieDef } from '../shared/types.ts';
 import { deriveTitleFromFilename, parseVideoLink } from '../utils/videoSource.ts';
+import {
+  describeMediaError,
+  formatBytes,
+  formatLogDuration,
+  formatTimeAndDuration,
+  type LogCategory,
+} from '../utils/roomLogger.ts';
 
 interface MoviePlayerProps {
   movie: MovieDef;
   lang: Language;
   isPremium: boolean;
   onOpenPicker: () => void;
+  compact?: boolean;
+  onLog?: (category: LogCategory, message: string) => void;
 }
 
 type ActiveMedia =
@@ -54,7 +63,13 @@ const PLAYER_COPY = {
   },
 } as const;
 
-export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
+export function MoviePlayer({
+  movie,
+  lang,
+  onOpenPicker,
+  compact = false,
+  onLog,
+}: MoviePlayerProps) {
   const copy = UI_COPY[lang];
   const pCopy = PLAYER_COPY[lang];
 
@@ -64,11 +79,41 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
   const [videoError, setVideoError] = useState(false);
+  const [playbackStats, setPlaybackStats] = useState({ currentTime: 0, duration: 0 });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const lastLoggedTimeRef = useRef<number>(-10);
+  const onLogRef = useRef(onLog);
+  onLogRef.current = onLog;
+
+  const emitLog = (category: LogCategory, message: string) => {
+    onLogRef.current?.(category, message);
+  };
+
+  const getVideoTimeSummary = () => {
+    const el = videoRef.current;
+    if (!el) return '0:00 / 0:00 (0.0s / 0.0s)';
+    return formatTimeAndDuration(el.currentTime, el.duration);
+  };
+
+  const syncPlaybackStats = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    const currentTime = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+    const duration = Number.isFinite(el.duration) ? el.duration : 0;
+    setPlaybackStats((prev) => {
+      if (
+        Math.floor(prev.currentTime) === Math.floor(currentTime) &&
+        Math.floor(prev.duration) === Math.floor(duration)
+      ) {
+        return prev;
+      }
+      return { currentTime, duration };
+    });
+  };
 
   const revokeObjectUrl = () => {
     if (objectUrlRef.current) {
@@ -106,13 +151,16 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
     };
   }, [menuOpen]);
 
-  // Reset playback error and attempt play when switching to a custom direct/file source
+  // Reset playback error and attempt play only when switching the active source
   useEffect(() => {
     setVideoError(false);
+    setPlaybackStats({ currentTime: 0, duration: 0 });
+    lastLoggedTimeRef.current = -10;
     if ((media.kind === 'file' || media.kind === 'direct') && videoRef.current) {
       videoRef.current.load();
-      videoRef.current.play().catch(() => {
-        // Browser may require manual play tap inside the native controls
+      videoRef.current.play().catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        emitLog('video', `Autoplay prevented: ${msg}`);
       });
     }
   }, [media]);
@@ -128,6 +176,11 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+
+    emitLog(
+      'file',
+      `Selected file: name="${file.name}" type="${file.type || 'unknown'}" size=${formatBytes(file.size)} (${file.size} bytes)`,
+    );
 
     revokeObjectUrl();
     const url = URL.createObjectURL(file);
@@ -150,7 +203,9 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
     event.preventDefault();
     const result = parseVideoLink(linkDraft);
     if (!result.ok) {
-      setLinkError(result.error === 'empty' ? pCopy.linkEmpty : pCopy.linkInvalid);
+      const errMsg = result.error === 'empty' ? pCopy.linkEmpty : pCopy.linkInvalid;
+      setLinkError(errMsg);
+      emitLog('error', `Link rejected: code=INVALID_LINK message="${result.error}" input="${linkDraft.trim()}"`);
       return;
     }
 
@@ -159,6 +214,11 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
     setVideoError(false);
     setLinkOpen(false);
     setLinkDraft('');
+
+    emitLog(
+      'file',
+      `Selected link: kind=${result.source.kind} title="${result.source.title}" url="${result.source.src}"`,
+    );
 
     if (result.source.kind === 'youtube') {
       setMedia({
@@ -176,6 +236,7 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
   };
 
   const handleResetMedia = () => {
+    emitLog('video', `Reset to room film: "${movie.title[lang]}" (at ${getVideoTimeSummary()})`);
     revokeObjectUrl();
     setVideoError(false);
     setMedia({ kind: 'default' });
@@ -208,13 +269,36 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
       />
 
       {/* Compact Top Bar showing active title, room movie picker, and round "+" button */}
-      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 border-b border-white/8 bg-[#101A30] rounded-t-2xl">
+      <div
+        className={`flex items-center justify-between gap-2 border-b border-white/8 bg-[#101A30] rounded-t-2xl transition-[padding] duration-150 ${
+          compact ? 'px-2.5 py-1.5 lg:px-3.5 lg:py-2.5' : 'px-3.5 py-2.5'
+        }`}
+      >
         <div className="min-w-0 flex-1">
-          <h2 className="font-display text-sm sm:text-base font-semibold text-[#F4F1EA] leading-tight truncate">
+          <h2
+            className={`font-display font-semibold text-[#F4F1EA] leading-tight truncate ${
+              compact ? 'text-xs lg:text-base' : 'text-sm sm:text-base'
+            }`}
+          >
             {activeTitle}
           </h2>
-          <p className="text-[11px] text-[#9AA8C4] truncate mt-0.5">
+          <p
+            className={`text-[11px] text-[#9AA8C4] truncate mt-0.5 tabular-nums ${
+              compact && media.kind === 'default' && playbackStats.duration === 0
+                ? 'hidden lg:block'
+                : 'block'
+            }`}
+          >
             {activeTag}
+            {media.kind !== 'youtube' && (playbackStats.duration > 0 || media.kind !== 'default') && (
+              <>
+                {' '}
+                <span aria-hidden="true">·</span>{' '}
+                <span data-testid="movie-time-readout">
+                  {formatLogDuration(playbackStats.currentTime)} / {formatLogDuration(playbackStats.duration)}
+                </span>
+              </>
+            )}
           </p>
         </div>
 
@@ -225,7 +309,9 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
               onClick={handleResetMedia}
               aria-label={pCopy.resetVideo}
               title={pCopy.resetVideo}
-              className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/16 border border-white/12 text-[#C4CEE0] hover:text-[#F4F1EA] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A]"
+              className={`rounded-full bg-white/8 hover:bg-white/16 border border-white/12 text-[#C4CEE0] hover:text-[#F4F1EA] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
+                compact ? 'w-8 h-8 lg:w-9 lg:h-9' : 'w-9 h-9'
+              }`}
             >
               <X className="w-4 h-4" />
             </button>
@@ -236,7 +322,9 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
             onClick={onOpenPicker}
             aria-label={copy.movieChoose}
             title={copy.movieChoose}
-            className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#0B1221]/85 hover:bg-[#1A2742] border border-white/12 text-xs font-medium text-[#F4F1EA] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A]"
+            className={`rounded-xl bg-[#0B1221]/85 hover:bg-[#1A2742] border border-white/12 text-xs font-medium text-[#F4F1EA] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
+              compact ? 'min-h-[32px] px-2 lg:min-h-[36px] lg:px-3' : 'min-h-[36px] px-2.5 sm:px-3'
+            }`}
           >
             <Film className="w-3.5 h-3.5 text-[#F2C15A]" />
             <span className="hidden sm:inline">{copy.movieChoose}</span>
@@ -251,7 +339,9 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               data-testid="player-add-button"
-              className="w-9 h-9 rounded-full bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] flex items-center justify-center transition-transform active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4F1EA]"
+              className={`rounded-full bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] flex items-center justify-center transition-transform active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4F1EA] ${
+                compact ? 'w-8 h-8 lg:w-9 lg:h-9' : 'w-9 h-9'
+              }`}
             >
               <Plus
                 className={`w-5 h-5 transition-transform duration-150 ${menuOpen ? 'rotate-45' : ''}`}
@@ -338,8 +428,15 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
         </form>
       )}
 
-      {/* Real Video / YouTube Playback Surface */}
-      <div className="relative aspect-[16/9] lg:max-h-[340px] w-full bg-[#060A14] overflow-hidden rounded-b-2xl">
+      {/* Real Video / YouTube Playback Surface (stays mounted in same DOM slot across keyboard open/close) */}
+      <div
+        className={`relative w-full bg-[#060A14] overflow-hidden rounded-b-2xl transition-[height] duration-150 ${
+          compact
+            ? 'h-[112px] lg:h-auto lg:aspect-[16/9] lg:max-h-[340px]'
+            : 'aspect-[16/9] lg:max-h-[340px]'
+        }`}
+        data-testid="movie-surface"
+      >
         {media.kind === 'youtube' ? (
           <iframe
             key={media.src}
@@ -348,6 +445,7 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
+            onLoad={() => emitLog('video', `YouTube loaded: "${media.title}"`)}
             className="w-full h-full border-0"
             data-testid="movie-youtube-iframe"
           />
@@ -358,12 +456,60 @@ export function MoviePlayer({ movie, lang, onOpenPicker }: MoviePlayerProps) {
             playsInline
             poster={movie.imageUrl}
             src={media.kind === 'file' || media.kind === 'direct' ? media.src : undefined}
-            onError={() => {
+            onLoadedMetadata={() => {
+              syncPlaybackStats();
+              emitLog('video', `Video metadata loaded: ${getVideoTimeSummary()}`);
+            }}
+            onLoadedData={() => {
+              setVideoError(false);
+              syncPlaybackStats();
+              emitLog('video', `Video loaded: "${activeTitle}" ${getVideoTimeSummary()}`);
+            }}
+            onPlay={() => {
+              syncPlaybackStats();
+              emitLog('video', `Video play: ${getVideoTimeSummary()}`);
+            }}
+            onPlaying={() => {
+              syncPlaybackStats();
+              emitLog('video', `Video playing: ${getVideoTimeSummary()}`);
+            }}
+            onPause={() => {
+              syncPlaybackStats();
+              emitLog('video', `Video paused: ${getVideoTimeSummary()}`);
+            }}
+            onWaiting={() => {
+              syncPlaybackStats();
+              emitLog('video', `Video buffering (waiting): ${getVideoTimeSummary()}`);
+            }}
+            onStalled={() => {
+              syncPlaybackStats();
+              emitLog('video', `Video buffering (stalled): ${getVideoTimeSummary()}`);
+            }}
+            onEnded={() => {
+              syncPlaybackStats();
+              emitLog('video', `Video ended: ${getVideoTimeSummary()}`);
+            }}
+            onTimeUpdate={() => {
+              syncPlaybackStats();
+              const el = videoRef.current;
+              if (!el) return;
+              const now = el.currentTime;
+              if (Math.abs(now - lastLoggedTimeRef.current) >= 2) {
+                lastLoggedTimeRef.current = now;
+                emitLog('video', `Playback time: ${formatTimeAndDuration(now, el.duration)}`);
+              }
+            }}
+            onError={(event) => {
+              const el = event.currentTarget;
+              const details = describeMediaError(el.error);
+              emitLog(
+                'error',
+                `Video error on "${activeTitle}": ${details} at ${getVideoTimeSummary()}`,
+              );
               if (media.kind !== 'default') {
                 setVideoError(true);
               }
             }}
-            onLoadedData={() => setVideoError(false)}
             className="w-full h-full object-contain bg-[#060A14]"
             data-testid="movie-video-element"
           />
