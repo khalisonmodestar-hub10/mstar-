@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Languages, Lock, ScrollText, Send, Users } from 'lucide-react';
+import { ArrowLeft, Languages, Lock, RefreshCw, ScrollText, Send, Users } from 'lucide-react';
 import { MOVIES, UI_COPY } from '../shared/mstarData.ts';
 import {
   getMessageDisplayText,
@@ -39,6 +39,9 @@ interface RoomScreenProps {
   translatingIds: Record<string, boolean>;
   translationErrors: Record<string, boolean>;
   wsConnected: boolean;
+  isOnline?: boolean;
+  isCheckingNetwork?: boolean;
+  onRetryNetwork?: () => void;
   onChangeTranslationMode: (mode: ChatTranslationMode) => void;
   onSendMessage: (text: string) => void;
   onBack: () => void;
@@ -69,6 +72,9 @@ export function RoomScreen({
   translatingIds,
   translationErrors,
   wsConnected,
+  isOnline = true,
+  isCheckingNetwork = false,
+  onRetryNetwork,
   onChangeTranslationMode,
   onSendMessage,
   onBack,
@@ -389,7 +395,10 @@ export function RoomScreen({
                     <span className="text-[#F2C15A] font-medium tracking-wider">{privateCode}</span>
                   </>
                 ) : null}
-                {' '}<span aria-hidden="true">·</span> {wsConnected ? copy.wsLive : copy.wsOffline}
+                {' '}<span aria-hidden="true">·</span>{' '}
+                <span data-testid="room-network-status">
+                  {isOnline ? copy.wsLive : copy.wsOffline}
+                </span>
               </p>
             </div>
           </div>
@@ -414,6 +423,31 @@ export function RoomScreen({
             </button>
           )}
         </div>
+
+        {!isOnline && onRetryNetwork && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="room-offline-banner"
+            className={`shrink-0 flex items-center justify-between gap-2 rounded-xl bg-[#141F36] border border-[#F2C15A]/30 px-3 py-1.5 ${
+              isKeyboardOpen ? 'mb-1.5 lg:mb-3' : 'mb-2 lg:mb-3'
+            }`}
+          >
+            <span className="text-xs font-medium text-[#F4F1EA] whitespace-nowrap">
+              {copy.wsOffline}
+            </span>
+            <button
+              type="button"
+              onClick={onRetryNetwork}
+              disabled={isCheckingNetwork}
+              data-testid="room-offline-retry-button"
+              className="min-h-[30px] px-3 rounded-lg bg-[#F2C15A] hover:bg-[#F7CE72] disabled:opacity-60 text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#F4F1EA]"
+            >
+              <RefreshCw className={`w-3 h-3 ${isCheckingNetwork ? 'animate-spin' : ''}`} />
+              <span>{copy.networkRetry}</span>
+            </button>
+          </div>
+        )}
 
         {/* Main Layout: viewport-fitted flex column on mobile (sticky player -> chat), 2-column desktop */}
         <div className="flex-1 min-h-0 flex flex-col gap-2 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">

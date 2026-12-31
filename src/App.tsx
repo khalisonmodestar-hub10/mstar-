@@ -24,11 +24,13 @@ import type {
 } from './shared/types.ts';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LanguageScreen } from './components/LanguageScreen.tsx';
+import { OfflineBanner } from './components/OfflineBanner.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { GoldStarBadge, MstarLogo } from './components/MstarLogo.tsx';
 import { MoviePickerModal, PrivateRoomModal } from './components/Modals.tsx';
 import { PremiumScreen } from './components/PremiumScreen.tsx';
 import { RoomScreen } from './components/RoomScreen.tsx';
+import { useNetworkStatus } from './hooks/useNetworkStatus.ts';
 import {
   OWNER_LONG_PRESS_MS,
   checkOwnerPin,
@@ -138,8 +140,13 @@ export default function App() {
   const [privateModalOpen, setPrivateModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Live WebSocket connection
+  // Live WebSocket connection & real origin reachability ping
   const [wsConnected, setWsConnected] = useState(false);
+  const {
+    isOnline: isNetworkOnline,
+    isChecking: isCheckingNetwork,
+    checkNow: retryNetworkCheck,
+  } = useNetworkStatus();
   const wsRef = useRef<WebSocket | null>(null);
   const activeRoomRef = useRef<{
     roomId: string;
@@ -736,6 +743,11 @@ export default function App() {
             translatingIds={translatingIds}
             translationErrors={translationErrors}
             wsConnected={wsConnected}
+            isOnline={isNetworkOnline}
+            isCheckingNetwork={isCheckingNetwork}
+            onRetryNetwork={() => {
+              void retryNetworkCheck();
+            }}
             onChangeTranslationMode={handleChangeTranslationMode}
             onSendMessage={handleSendMessage}
             onBack={() => setScreen('home')}
@@ -827,6 +839,17 @@ export default function App() {
         onCreate={handleCreatePrivateRoom}
         onClose={() => setPrivateModalOpen(false)}
       />
+
+      {/* Offline notice (only when origin HEAD ping truly fails) */}
+      {!isNetworkOnline && screen !== 'room' && (
+        <OfflineBanner
+          lang={lang}
+          isChecking={isCheckingNetwork}
+          onRetry={() => {
+            void retryNetworkCheck();
+          }}
+        />
+      )}
 
       {/* Quiet confirmation toast */}
       {toast && (
