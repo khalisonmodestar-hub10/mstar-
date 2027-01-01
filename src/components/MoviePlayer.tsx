@@ -10,6 +10,12 @@ import {
   formatTimeAndDuration,
   type LogCategory,
 } from '../utils/roomLogger.ts';
+import {
+  NO_AUDIO_NOTICE_SW,
+  VIDEO_FILE_ACCEPT,
+  detectNoPlayableAudioTrack,
+  isSupportedVideoFile,
+} from '../utils/videoMedia.ts';
 
 export interface WatchProgressPayload {
   title: string;
@@ -99,6 +105,7 @@ export function MoviePlayer({
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
   const [videoError, setVideoError] = useState(false);
+  const [noAudioWarning, setNoAudioWarning] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackStats, setPlaybackStats] = useState({ currentTime: 0, duration: 0 });
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
@@ -219,6 +226,7 @@ export function MoviePlayer({
   // Reset playback error and attempt play only when switching the active source
   useEffect(() => {
     setVideoError(false);
+    setNoAudioWarning(false);
     setPlaybackStats({ currentTime: 0, duration: 0 });
     lastLoggedTimeRef.current = -10;
     if ((media.kind === 'file' || media.kind === 'direct') && videoRef.current) {
@@ -244,11 +252,19 @@ export function MoviePlayer({
       `Selected file: name="${file.name}" type="${file.type || 'unknown'}" size=${formatBytes(file.size)} (${file.size} bytes)`,
     );
 
+    if (!isSupportedVideoFile(file)) {
+      input.value = '';
+      setVideoError(true);
+      emitLog('error', `Unsupported file extension: "${file.name}" (type="${file.type || 'empty'}")`);
+      return;
+    }
+
     revokeObjectUrl();
     const url = URL.createObjectURL(file);
     objectUrlRef.current = url;
     input.value = '';
     setVideoError(false);
+    setNoAudioWarning(false);
     setLinkOpen(false);
     setLinkError('');
     setMedia({
@@ -329,7 +345,7 @@ export function MoviePlayer({
         id="movie-file-input"
         ref={fileInputRef}
         type="file"
-        accept="video/*,.mp4,.mkv,.mov,.webm"
+        accept={VIDEO_FILE_ACCEPT}
         onChange={handleFileChange}
         className="sr-only"
         aria-label={pCopy.chooseFile}
@@ -535,6 +551,9 @@ export function MoviePlayer({
               syncPlaybackStats();
               const el = videoRef.current;
               if (el) {
+                if (media.kind !== 'default' && detectNoPlayableAudioTrack(el)) {
+                  setNoAudioWarning(true);
+                }
                 reportWatchProgress(
                   activeTitle,
                   el.currentTime,
@@ -548,6 +567,10 @@ export function MoviePlayer({
             onLoadedData={() => {
               setVideoError(false);
               syncPlaybackStats();
+              const el = videoRef.current;
+              if (el && media.kind !== 'default' && detectNoPlayableAudioTrack(el)) {
+                setNoAudioWarning(true);
+              }
               emitLog('video', `Video loaded: "${activeTitle}" ${getVideoTimeSummary()}`);
             }}
             onPlay={() => {
@@ -601,6 +624,9 @@ export function MoviePlayer({
               syncPlaybackStats();
               const el = videoRef.current;
               if (!el) return;
+              if (media.kind !== 'default') {
+                setNoAudioWarning(detectNoPlayableAudioTrack(el));
+              }
               const now = el.currentTime;
               if (Math.abs(now - lastLoggedTimeRef.current) >= 2) {
                 lastLoggedTimeRef.current = now;
@@ -657,6 +683,16 @@ export function MoviePlayer({
             className="absolute inset-x-3 top-3 rounded-xl bg-[#0B1221]/92 border border-[#F7B267]/40 px-3.5 py-2.5 text-xs text-[#F7B267] backdrop-blur-sm"
           >
             {pCopy.playbackError}
+          </div>
+        )}
+
+        {noAudioWarning && !videoError && media.kind !== 'youtube' && media.kind !== 'default' && (
+          <div
+            role="status"
+            data-testid="movie-no-audio-notice"
+            className="pointer-events-none absolute inset-x-3 top-3 rounded-xl bg-[#0B1221]/90 border border-[#F2C15A]/45 px-3 py-2 text-xs text-[#F2C15A] backdrop-blur-sm text-center"
+          >
+            {NO_AUDIO_NOTICE_SW}
           </div>
         )}
       </div>

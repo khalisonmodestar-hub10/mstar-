@@ -164,3 +164,14 @@ export function writeClipsSoundPref(soundOn: boolean, storage?: StorageLike | nu
     // Ignore storage quota errors
   }
 }
+
+/**
+ * Removes old uploaded clip entries that only have a saved name in localStorage
+ * and no matching video Blob stored in IndexedDB.
+ */
+export function pruneBrokenUploadedClips(
+  clips: ClipMetadata[],
+  validBlobIds: Set<string>,
+): ClipMetadata[] {
+  return clips.filter((clip) => !clip.isUploaded || validBlobIds.has(clip.id));
+}

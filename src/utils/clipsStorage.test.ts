@@ -6,6 +6,7 @@ import {
   STARTER_CLIPS,
   addClipComment,
   deriveClipTitle,
+  pruneBrokenUploadedClips,
   readClips,
   readClipsSoundPref,
   toggleClipLike,
@@ -62,4 +63,35 @@ test('readClipsSoundPref and writeClipsSoundPref persist sound on/off choice', (
   writeClipsSoundPref(true, store);
   assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), 'on');
   assert.equal(readClipsSoundPref(store), true);
+});
+
+test('pruneBrokenUploadedClips removes uploaded clips missing from IndexedDB while keeping starters and valid uploads', () => {
+  const mixed = [
+    {
+      id: 'broken-upload',
+      title: 'Old name only',
+      author: 'Baraka',
+      isUploaded: true,
+      likes: 0,
+      likedByMe: false,
+      comments: [],
+      createdAt: 100,
+    },
+    {
+      id: 'valid-upload',
+      title: 'Saved blob clip',
+      author: 'Baraka',
+      isUploaded: true,
+      likes: 2,
+      likedByMe: false,
+      comments: [],
+      createdAt: 200,
+    },
+    ...STARTER_CLIPS,
+  ];
+
+  const cleaned = pruneBrokenUploadedClips(mixed, new Set(['valid-upload']));
+  assert.equal(cleaned.some((c) => c.id === 'broken-upload'), false);
+  assert.equal(cleaned.some((c) => c.id === 'valid-upload'), true);
+  assert.equal(cleaned.length, 1 + STARTER_CLIPS.length);
 });
