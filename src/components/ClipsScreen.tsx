@@ -36,9 +36,9 @@ import {
 import { MSTAR_SHARE_URL, shareOrCopyLink } from '../utils/share.ts';
 import {
   NO_AUDIO_NOTICE_SW,
+  UNPLAYABLE_MOVIE_MESSAGE_SW,
   VIDEO_FILE_ACCEPT,
   detectNoPlayableAudioTrack,
-  isSupportedVideoFile,
   resumeAudioContextSafely,
 } from '../utils/videoMedia.ts';
 
@@ -108,6 +108,7 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
   const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
   const [pausedById, setPausedById] = useState<Record<string, boolean>>({});
   const [noAudioById, setNoAudioById] = useState<Record<string, boolean>>({});
+  const [errorById, setErrorById] = useState<Record<string, boolean>>({});
   const [activeCommentClipId, setActiveCommentClipId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -355,11 +356,6 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
     input.value = '';
     if (!file) return;
 
-    if (!isSupportedVideoFile(file)) {
-      onToast?.(copy.unsupportedFile);
-      return;
-    }
-
     const clipId = `clip-${Date.now()}`;
     const title = deriveClipTitle(file.name);
     const createdAt = Date.now();
@@ -396,6 +392,7 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
     userPausedIdsRef.current.delete(clipId);
     setPausedById((prev) => ({ ...prev, [clipId]: false }));
     setNoAudioById((prev) => ({ ...prev, [clipId]: false }));
+    setErrorById((prev) => ({ ...prev, [clipId]: false }));
     setVideoUrls((prev) => ({ ...prev, [clipId]: url }));
     setClips((prev) => {
       const next = [newClip, ...prev];
@@ -445,6 +442,11 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
       return next;
     });
     setNoAudioById((prev) => {
+      const next = { ...prev };
+      delete next[clipId];
+      return next;
+    });
+    setErrorById((prev) => {
       const next = { ...prev };
       delete next[clipId];
       return next;
@@ -599,6 +601,7 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
           const isVisible = idx === activeIndex;
           const isPaused = Boolean(pausedById[clip.id]);
           const hasNoAudio = Boolean(noAudioById[clip.id]);
+          const hasVideoError = Boolean(errorById[clip.id]);
           const speakerOn = videoUrl
             ? Boolean(domUnmutedById[clip.id])
             : isSoundActive;
@@ -633,8 +636,18 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
                       playsInline
                       loop
                       autoPlay={isVisible}
+                      onLoadedData={() => {
+                        setErrorById((prev) =>
+                          prev[clip.id] === false ? prev : { ...prev, [clip.id]: false },
+                        );
+                      }}
                       onLoadedMetadata={(e) => checkClipAudioTrack(clip.id, e.currentTarget)}
                       onTimeUpdate={(e) => checkClipAudioTrack(clip.id, e.currentTarget)}
+                      onError={() => {
+                        setErrorById((prev) =>
+                          prev[clip.id] === true ? prev : { ...prev, [clip.id]: true },
+                        );
+                      }}
                       onVolumeChange={(e) => {
                         const unmuted = !e.currentTarget.muted && e.currentTarget.volume > 0;
                         setDomUnmutedById((prev) =>
@@ -647,15 +660,26 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
                     />
 
                     {/* Subtle sound hint only before first tap when sound pref is ON */}
-                    {isVisible && !speakerOn && soundPrefOn && !hasNoAudio && (
+                    {isVisible && !speakerOn && soundPrefOn && !hasNoAudio && !hasVideoError && (
                       <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-[#0B1221]/80 border border-[#F2C15A]/40 text-xs font-medium text-[#F4F1EA] flex items-center gap-1.5 shadow-lg whitespace-nowrap">
                         <VolumeX className="w-3.5 h-3.5 text-[#F2C15A]" />
                         <span>{copy.tapForSound}</span>
                       </div>
                     )}
 
+                    {/* Swahili error only when the video element fires a real error event */}
+                    {isVisible && hasVideoError && (
+                      <div
+                        role="alert"
+                        data-testid="clip-error-notice"
+                        className="pointer-events-none absolute top-16 inset-x-4 z-10 rounded-xl bg-[#0B1221]/92 border border-[#F7B267]/45 px-3 py-2 text-xs text-[#F7B267] text-center shadow-lg"
+                      >
+                        {UNPLAYABLE_MOVIE_MESSAGE_SW}
+                      </div>
+                    )}
+
                     {/* Swahili warning when browser cannot play this file's audio track */}
-                    {isVisible && hasNoAudio && (
+                    {isVisible && hasNoAudio && !hasVideoError && (
                       <div
                         role="status"
                         data-testid="clip-no-audio-notice"
