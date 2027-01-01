@@ -175,3 +175,47 @@ export function pruneBrokenUploadedClips(
 ): ClipMetadata[] {
   return clips.filter((clip) => !clip.isUploaded || validBlobIds.has(clip.id));
 }
+
+/**
+ * Detects hash-like or opaque camera/download filenames (e.g. long hex strings,
+ * UUIDs, or long space-less alphanumeric IDs).
+ */
+export function isHashLikeTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+
+  // UUID format (with or without dashes)
+  if (/^[a-f0-9]{8}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{12}$/i.test(trimmed)) {
+    return true;
+  }
+
+  // Single token (no spaces) >= 16 chars made mostly of digits/hex/alphanumerics
+  const compact = trimmed.replace(/[\s_-]+/g, '');
+  if (!trimmed.includes(' ') && trimmed.length >= 16 && /^[a-z0-9_-]+$/i.test(trimmed) && /\d/.test(trimmed)) {
+    return true;
+  }
+
+  // Multi-segment hash after separator cleanup (e.g. deriveClipTitle turning "a8f9_b2c4_d6e8_0123" into hex tokens)
+  const tokens = trimmed.split(/\s+/);
+  const longOpaqueHex = tokens.length <= 4 && compact.length >= 20 && /^[a-f0-9]+$/i.test(compact);
+  if (longOpaqueHex) return true;
+
+  // Pure digit/timestamp filename >= 12 digits (e.g. "1798533453015" or "20270101 123456789")
+  if (compact.length >= 12 && /^\d+$/.test(compact)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Formats a clip's visible title; replaces hash-like filenames with "Clip ya @username".
+ */
+export function formatClipDisplayTitle(title: string, author: string): string {
+  const cleanAuthor = author.trim() || 'Mstar';
+  const cleanTitle = title.trim();
+  if (isHashLikeTitle(cleanTitle)) {
+    return `Clip ya @${cleanAuthor}`;
+  }
+  return cleanTitle;
+}

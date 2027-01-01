@@ -12,9 +12,12 @@ import {
 } from '../utils/roomLogger.ts';
 import {
   NO_AUDIO_NOTICE_SW,
+  UNPLAYABLE_MOVIE_MESSAGE_SW,
   VIDEO_FILE_ACCEPT,
   detectNoPlayableAudioTrack,
+  isContainerUnsupported,
   isSupportedVideoFile,
+  probeVideoFilePlayable,
 } from '../utils/videoMedia.ts';
 
 export interface WatchProgressPayload {
@@ -105,6 +108,7 @@ export function MoviePlayer({
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
   const [videoError, setVideoError] = useState(false);
+  const [unplayableMsg, setUnplayableMsg] = useState('');
   const [noAudioWarning, setNoAudioWarning] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackStats, setPlaybackStats] = useState({ currentTime: 0, duration: 0 });
@@ -238,12 +242,12 @@ export function MoviePlayer({
     }
   }, [media]);
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
     const file = input.files?.[0];
     setMenuOpen(false);
+    input.value = '';
     if (!file) {
-      input.value = '';
       return;
     }
 
@@ -252,24 +256,35 @@ export function MoviePlayer({
       `Selected file: name="${file.name}" type="${file.type || 'unknown'}" size=${formatBytes(file.size)} (${file.size} bytes)`,
     );
 
-    if (!isSupportedVideoFile(file)) {
-      input.value = '';
-      setVideoError(true);
-      emitLog('error', `Unsupported file extension: "${file.name}" (type="${file.type || 'empty'}")`);
+    if (!isSupportedVideoFile(file) || isContainerUnsupported(file)) {
+      setNoAudioWarning(false);
+      setVideoError(false);
+      setUnplayableMsg(UNPLAYABLE_MOVIE_MESSAGE_SW);
+      emitLog('error', `Unplayable movie container: "${file.name}" (type="${file.type || 'empty'}")`);
+      return;
+    }
+
+    const candidateUrl = URL.createObjectURL(file);
+    const playable = await probeVideoFilePlayable(candidateUrl);
+    if (!playable) {
+      URL.revokeObjectURL(candidateUrl);
+      setNoAudioWarning(false);
+      setVideoError(false);
+      setUnplayableMsg(UNPLAYABLE_MOVIE_MESSAGE_SW);
+      emitLog('error', `Browser cannot decode movie: "${file.name}" (type="${file.type || 'empty'}")`);
       return;
     }
 
     revokeObjectUrl();
-    const url = URL.createObjectURL(file);
-    objectUrlRef.current = url;
-    input.value = '';
+    objectUrlRef.current = candidateUrl;
     setVideoError(false);
+    setUnplayableMsg('');
     setNoAudioWarning(false);
     setLinkOpen(false);
     setLinkError('');
     setMedia({
       kind: 'file',
-      src: url,
+      src: candidateUrl,
       title: file.name,
     });
     lastSavedTimeRef.current = 0;
@@ -346,7 +361,9 @@ export function MoviePlayer({
         ref={fileInputRef}
         type="file"
         accept={VIDEO_FILE_ACCEPT}
-        onChange={handleFileChange}
+        onChange={(event) => {
+          void handleFileChange(event);
+        }}
         className="sr-only"
         aria-label={pCopy.chooseFile}
         data-testid="movie-file-input"
@@ -677,7 +694,25 @@ export function MoviePlayer({
           ))}
         </div>
 
-        {videoError && media.kind !== 'youtube' && (
+        {unplayableMsg && (
+          <div
+            role="alert"
+            data-testid="movie-unplayable-notice"
+            className="absolute inset-x-3 top-3 z-20 rounded-xl bg-[#0B1221]/95 border border-[#F7B267]/50 px-3.5 py-2.5 text-xs font-medium text-[#F7B267] backdrop-blur-sm flex items-center justify-between gap-2 shadow-lg"
+          >
+            <span>{unplayableMsg}</span>
+            <button
+              type="button"
+              onClick={() => setUnplayableMsg('')}
+              aria-label={pCopy.cancel}
+              className="p-1 rounded-lg hover:bg-white/10 text-[#F4F1EA] shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {videoError && !unplayableMsg && media.kind !== 'youtube' && (
           <div
             role="alert"
             className="absolute inset-x-3 top-3 rounded-xl bg-[#0B1221]/92 border border-[#F7B267]/40 px-3.5 py-2.5 text-xs text-[#F7B267] backdrop-blur-sm"
@@ -686,7 +721,7 @@ export function MoviePlayer({
           </div>
         )}
 
-        {noAudioWarning && !videoError && media.kind !== 'youtube' && media.kind !== 'default' && (
+        {noAudioWarning && !videoError && !unplayableMsg && media.kind !== 'youtube' && media.kind !== 'default' && (
           <div
             role="status"
             data-testid="movie-no-audio-notice"

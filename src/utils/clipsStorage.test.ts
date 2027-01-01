@@ -6,6 +6,8 @@ import {
   STARTER_CLIPS,
   addClipComment,
   deriveClipTitle,
+  formatClipDisplayTitle,
+  isHashLikeTitle,
   pruneBrokenUploadedClips,
   readClips,
   readClipsSoundPref,
@@ -94,4 +96,19 @@ test('pruneBrokenUploadedClips removes uploaded clips missing from IndexedDB whi
   assert.equal(cleaned.some((c) => c.id === 'broken-upload'), false);
   assert.equal(cleaned.some((c) => c.id === 'valid-upload'), true);
   assert.equal(cleaned.length, 1 + STARTER_CLIPS.length);
+});
+
+test('formatClipDisplayTitle replaces long hash-like filenames with Clip ya @username', () => {
+  assert.equal(isHashLikeTitle('a8f9b2c4d6e8f01234567890abcdef12'), true);
+  assert.equal(isHashLikeTitle('550e8400-e29b-41d4-a716-446655440000'), true);
+  assert.equal(isHashLikeTitle('1000234567890123'), true);
+  assert.equal(isHashLikeTitle('VID2027010112345678'), true);
+  assert.equal(isHashLikeTitle('Mvua ya Usiku'), false);
+  assert.equal(isHashLikeTitle('Bahari ya Nyota'), false);
+
+  assert.equal(
+    formatClipDisplayTitle('a8f9b2c4d6e8f01234567890abcdef12', 'Baraka'),
+    'Clip ya @Baraka',
+  );
+  assert.equal(formatClipDisplayTitle('Mvua ya Usiku', 'Baraka'), 'Mvua ya Usiku');
 });

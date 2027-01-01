@@ -23,6 +23,7 @@ import {
 import {
   addClipComment,
   deriveClipTitle,
+  formatClipDisplayTitle,
   pruneBrokenUploadedClips,
   readClips,
   readClipsSoundPref,
@@ -313,8 +314,8 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
   const handleToggleSound = (clipId: string, event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     const video = videoRefs.current[clipId];
-    const currentlyUnmuted = video ? !video.muted && soundPrefRef.current && audioUnlockedRef.current : isSoundActive;
-    const nextSoundOn = !currentlyUnmuted;
+    const currentlyOn = Boolean(domUnmutedById[clipId]);
+    const nextSoundOn = !currentlyOn;
 
     soundPrefRef.current = nextSoundOn;
     setSoundPrefOn(nextSoundOn);
@@ -326,17 +327,17 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
       setUserUnlockedAudio(true);
     }
 
+    setDomUnmutedById((prev) => ({ ...prev, [clipId]: nextSoundOn }));
+
     if (video) {
       if (nextSoundOn) {
+        userPausedIdsRef.current.delete(clipId);
+        setPausedById((prev) => ({ ...prev, [clipId]: false }));
         video.muted = false;
         video.volume = 1;
-        setDomUnmutedById((prev) => ({ ...prev, [clipId]: true }));
-        if (!userPausedIdsRef.current.has(clipId)) {
-          void video.play().catch(() => {});
-        }
+        void video.play().catch(() => {});
       } else {
         video.muted = true;
-        setDomUnmutedById((prev) => ({ ...prev, [clipId]: false }));
       }
     }
   };
@@ -537,7 +538,7 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
   return (
     <div
       data-testid="clips-screen"
-      className="relative h-[calc(100dvh-110px)] md:h-[calc(100dvh-60px)] w-full bg-[#060A14] overflow-hidden"
+      className="relative h-[calc(100dvh-58px-env(safe-area-inset-bottom))] md:h-dvh w-full bg-[#060A14] overflow-hidden"
     >
       {/* Always-mounted safe Android PWA file input at root of ClipsScreen (sr-only, never display:none) */}
       <input
@@ -552,16 +553,12 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
         data-testid="clip-file-input"
       />
 
-      {/* Single fixed top bar: Title + ONE Upload Clip button (never repeated per clip) */}
-      <div className="absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2 max-w-md mx-auto">
-        <span className="font-display text-lg font-semibold text-[#F4F1EA] drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
-          {copy.title}
-        </span>
-
+      {/* Single Upload Clip button top-right only with safe top padding (no Mstar top bar overlap) */}
+      <div className="pointer-events-none fixed md:absolute top-[max(0.75rem,env(safe-area-inset-top))] inset-x-3 z-20 flex items-center justify-end max-w-md mx-auto">
         <label
           htmlFor="clip-file-input"
           data-testid="upload-clip-label"
-          className="min-h-[38px] px-3.5 rounded-full bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap shrink-0"
+          className="pointer-events-auto min-h-[38px] px-3.5 rounded-full bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap shrink-0"
         >
           <Upload className="w-3.5 h-3.5" strokeWidth={2.4} />
           <span>{copy.upload}</span>
@@ -691,19 +688,19 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
 
                 <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#060A14]/92 via-[#060A14]/45 to-transparent pointer-events-none" />
 
-                {/* Clip author & clamped small title (max 2 lines, ellipsis, never overlaps buttons) */}
-                <div className="absolute bottom-5 left-4 right-20 z-10 pointer-events-none overflow-hidden">
+                {/* Clip author & 1-line ellipsis title (hides hash filenames, never overlaps bottom nav or buttons) */}
+                <div className="absolute bottom-6 left-4 right-20 z-10 pointer-events-none overflow-hidden">
                   <p className="text-[11px] font-medium text-[#F2C15A] truncate">@{clip.author}</p>
                   <h2
                     data-testid="clip-title"
-                    className="text-sm font-medium text-[#F4F1EA] leading-snug line-clamp-2 overflow-hidden break-words"
+                    className="text-sm font-medium text-[#F4F1EA] leading-snug truncate"
                   >
-                    {clip.title}
+                    {formatClipDisplayTitle(clip.title, clip.author)}
                   </h2>
                 </div>
 
                 {/* Right-side Reels action rail */}
-                <div className="absolute right-3 bottom-5 z-10 flex flex-col items-center gap-3.5">
+                <div className="absolute right-3 bottom-6 z-10 flex flex-col items-center gap-3.5">
                   <button
                     type="button"
                     onClick={(event) => handleToggleSound(clip.id, event)}

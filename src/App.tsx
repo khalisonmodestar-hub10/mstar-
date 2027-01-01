@@ -930,7 +930,8 @@ export default function App() {
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#0B1221] text-[#F4F1EA]">
-      {/* Compact Top Bar (<= 52px mobile, clean 3-zone contract desktop, notch-safe in standalone PWA) */}
+      {/* Compact Top Bar (hidden on Clips page for full-screen video without overlap) */}
+      {screen !== 'clips' && (
       <header className="sticky top-0 z-30 pt-safe bg-[#0B1221]/90 backdrop-blur-md border-b border-white/8">
         <div className="max-w-6xl mx-auto h-[52px] sm:h-[60px] px-4 sm:px-6 lg:px-8 px-safe flex items-center justify-between gap-3 sm:gap-6">
           <button
@@ -981,9 +982,7 @@ export default function App() {
               type="button"
               onClick={() => setScreen('clips')}
               data-testid="nav-clips-desktop"
-              className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                screen === 'clips' ? 'text-[#F2C15A]' : 'text-[#C4CEE0] hover:text-[#F4F1EA]'
-              }`}
+              className="whitespace-nowrap shrink-0 cursor-pointer transition-colors text-[#C4CEE0] hover:text-[#F4F1EA]"
             >
               Clips
             </button>
@@ -1003,6 +1002,7 @@ export default function App() {
           </div>
         </div>
       </header>
+      )}
 
       {/* Main Content */}
       <main className="flex-1">
@@ -1190,11 +1190,12 @@ export default function App() {
         onClose={() => setPrivateModalOpen(false)}
       />
 
-      {/* Quiet confirmation toast */}
+      {/* Small top-center temporary toast (auto-hides in 3s, never covers chat input/messages) */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#1A2742] border border-[#F2C15A]/40 text-sm text-[#F4F1EA] shadow-lg whitespace-nowrap flex items-center gap-2"
+          data-testid="app-toast"
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[90] px-3 py-1.5 rounded-full bg-[#1A2742]/95 border border-[#F2C15A]/45 text-xs font-medium text-[#F4F1EA] shadow-lg whitespace-nowrap flex items-center gap-1.5 pointer-events-none"
         >
           <GoldStarBadge title={copy.perkBadgeTitle} />
           <span>{toast}</span>

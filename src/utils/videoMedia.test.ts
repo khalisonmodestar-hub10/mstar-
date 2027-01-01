@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NO_AUDIO_NOTICE_SW,
+  UNPLAYABLE_MOVIE_MESSAGE_SW,
   VIDEO_FILE_ACCEPT,
   detectNoPlayableAudioTrack,
+  getMimeGuessForFilename,
+  isContainerUnsupported,
   isSupportedVideoFile,
 } from './videoMedia.ts';
 
@@ -43,4 +46,21 @@ test('detectNoPlayableAudioTrack detects silent/unsupported audio tracks reliabl
   assert.equal(detectNoPlayableAudioTrack({ readyState: 4, currentTime: 0.2, webkitAudioDecodedByteCount: 0 }), false);
   assert.equal(detectNoPlayableAudioTrack({ readyState: 4, currentTime: 1.0, webkitAudioDecodedByteCount: 0 }), true);
   assert.equal(detectNoPlayableAudioTrack({ readyState: 4, currentTime: 1.0, webkitAudioDecodedByteCount: 4096 }), false);
+});
+
+test('isContainerUnsupported flags MKV/AVI when browser reports empty canPlayType', () => {
+  assert.equal(
+    UNPLAYABLE_MOVIE_MESSAGE_SW,
+    'File hii haisomwi na simu. Tumia MP4 yenye H.264 na AAC',
+  );
+  assert.equal(getMimeGuessForFilename('movie.mkv'), 'video/x-matroska');
+  assert.equal(getMimeGuessForFilename('clip.avi'), 'video/x-msvideo');
+  assert.equal(
+    isContainerUnsupported({ name: 'movie.mkv', type: '' }, (m) => (m === 'video/x-matroska' ? '' : 'maybe')),
+    true,
+  );
+  assert.equal(
+    isContainerUnsupported({ name: 'clip.mp4', type: 'video/mp4' }, () => ''),
+    false,
+  );
 });
