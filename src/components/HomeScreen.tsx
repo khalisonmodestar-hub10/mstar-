@@ -4,14 +4,23 @@ import {
   Check,
   CloudMoon,
   Film,
+  Globe,
   Heart,
+  Lock,
   Moon,
   Play,
+  Plus,
   Share2,
   Smile,
+  Trash2,
   User,
   Users,
 } from 'lucide-react';
+import {
+  getCoverOption,
+  isValidSixDigitCode,
+  type UserRoom,
+} from '../services/roomsService.ts';
 import { MOODS, MOVIES } from '../shared/mstarData.ts';
 import { validateDisplayName } from '../shared/mstarLogic.ts';
 import type { Language, MoodDef, MoodId } from '../shared/types.ts';
@@ -25,23 +34,41 @@ import { PWAInstallButton } from './PWAInstallButton.tsx';
 interface HomeScreenProps {
   lang: Language;
   displayName: string;
+  userRooms: UserRoom[];
   continueWatching: ContinueWatchingEntry | null;
   onSaveName: (name: string) => void;
   onOpenMoodRoom: (moodId: MoodId, movieId?: string) => void;
+  onOpenCreateRoom: () => void;
+  onOpenUserRoom: (room: UserRoom) => void;
+  onJoinByCode: (code: string) => Promise<boolean>;
+  onShareUserRoom: (room: UserRoom) => void;
+  onDeleteUserRoom: (roomId: string) => void;
   onContinueWatching: (entry: ContinueWatchingEntry) => void;
   onShareApp: () => void;
+  onOpenAdmin?: () => void;
 }
 
 const HOME_COPY = {
   sw: {
     vyumbaTitle: 'Vyumba',
+    myRoomsTitle: 'Vyumba Vyangu',
+    createRoomBtn: 'Tengeneza Chumba',
+    joinCodeLabel: 'Jiunge kwa Code',
+    joinCodePlaceholder: '123456',
+    joinBtn: 'Jiunge',
+    joinCodeInvalid: 'Weka code ya tarakimu 6.',
+    joinCodeNotFound: 'Code haikupatikana.',
+    open: 'Fungua',
+    share: 'Shiriki',
+    del: 'Futa',
+    publicTag: 'Wazi',
+    privateTag: 'Binafsi',
     movieTitle: 'Movie',
     profileTitle: 'Profile',
     enter: 'Ingia',
     continueTitle: 'Endelea kutazama',
     continueBtn: 'Endelea',
     localFileHint: 'Faili la kifaa',
-    watch: 'Tazama',
     nameLabel: 'Jina lako',
     namePlaceholder: 'Andika jina lako',
     edit: 'Hariri',
@@ -52,13 +79,24 @@ const HOME_COPY = {
   },
   en: {
     vyumbaTitle: 'Rooms',
+    myRoomsTitle: 'My Rooms',
+    createRoomBtn: 'Create Room',
+    joinCodeLabel: 'Join by Code',
+    joinCodePlaceholder: '123456',
+    joinBtn: 'Join',
+    joinCodeInvalid: 'Enter a 6-digit code.',
+    joinCodeNotFound: 'Code not found.',
+    open: 'Open',
+    share: 'Share',
+    del: 'Delete',
+    publicTag: 'Public',
+    privateTag: 'Private',
     movieTitle: 'Movie',
     profileTitle: 'Profile',
     enter: 'Join',
     continueTitle: 'Continue watching',
     continueBtn: 'Resume',
     localFileHint: 'Device file',
-    watch: 'Watch',
     nameLabel: 'Your name',
     namePlaceholder: 'Enter your name',
     edit: 'Edit',
@@ -87,16 +125,25 @@ function MoodIcon({ name }: { name: MoodDef['iconName'] }) {
 export function HomeScreen({
   lang,
   displayName,
+  userRooms,
   continueWatching,
   onSaveName,
   onOpenMoodRoom,
+  onOpenCreateRoom,
+  onOpenUserRoom,
+  onJoinByCode,
+  onShareUserRoom,
+  onDeleteUserRoom,
   onContinueWatching,
   onShareApp,
+  onOpenAdmin,
 }: HomeScreenProps) {
   const copy = HOME_COPY[lang];
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(displayName);
   const [nameError, setNameError] = useState('');
+  const [joinCode, setJoinCode] = useState('');
+  const [joinError, setJoinError] = useState('');
 
   const handleNameSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,6 +157,22 @@ export function HomeScreen({
     setEditingName(false);
   };
 
+  const handleJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = joinCode.replace(/\D/g, '').slice(0, 6);
+    if (!isValidSixDigitCode(cleaned)) {
+      setJoinError(copy.joinCodeInvalid);
+      return;
+    }
+    setJoinError('');
+    const ok = await onJoinByCode(cleaned);
+    if (ok) {
+      setJoinCode('');
+    } else {
+      setJoinError(copy.joinCodeNotFound);
+    }
+  };
+
   const progressPct = continueWatching
     ? getResumeProgressPct(continueWatching.positionSec, continueWatching.durationSec)
     : 0;
@@ -117,11 +180,11 @@ export function HomeScreen({
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-12">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Section 1: Vyumba */}
+        {/* Section 1: Vyumba (+ Tengeneza Chumba, Jiunge kwa Code, Vyumba Vyangu) */}
         <section
           aria-labelledby="home-section-vyumba"
           data-testid="home-section-vyumba"
-          className="lg:col-span-7 flex flex-col gap-3"
+          className="lg:col-span-7 flex flex-col gap-3.5"
         >
           <div className="flex items-center justify-between gap-2 px-1">
             <h1
@@ -130,9 +193,146 @@ export function HomeScreen({
             >
               {copy.vyumbaTitle}
             </h1>
-            <span className="text-xs text-[#9AA8C4]">{copy.peopleCount}</span>
+            <button
+              type="button"
+              onClick={onOpenCreateRoom}
+              data-testid="create-room-open-button"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.4} />
+              <span>{copy.createRoomBtn}</span>
+            </button>
           </div>
 
+          {/* Join private room by 6-digit code */}
+          <form
+            onSubmit={handleJoinSubmit}
+            className="rounded-2xl bg-[#141F36] border border-white/8 p-3 flex flex-col gap-1.5"
+          >
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="join-room-code-input"
+                className="text-xs font-medium text-[#C4CEE0] whitespace-nowrap shrink-0"
+              >
+                {copy.joinCodeLabel}
+              </label>
+              <input
+                id="join-room-code-input"
+                data-testid="join-code-input"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={joinCode}
+                onChange={(e) => {
+                  setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  if (joinError) setJoinError('');
+                }}
+                placeholder={copy.joinCodePlaceholder}
+                className="flex-1 min-w-0 min-h-[38px] px-3 rounded-xl bg-[#0B1221] border border-white/12 focus:border-[#F2C15A] text-sm font-mono tracking-widest text-[#F4F1EA] placeholder:text-[#9AA8C4]/60 focus:outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="join-code-submit"
+                className="min-h-[38px] px-3.5 rounded-xl bg-white/10 hover:bg-white/18 text-xs font-semibold text-[#F4F1EA] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                {copy.joinBtn}
+              </button>
+            </div>
+            {joinError && (
+              <p className="text-xs text-[#F7B267] px-1" role="alert">
+                {joinError}
+              </p>
+            )}
+          </form>
+
+          {/* Vyumba Vyangu (user-created rooms) */}
+          {userRooms.length > 0 && (
+            <div
+              data-testid="my-rooms-section"
+              className="flex flex-col gap-2"
+            >
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#F2C15A] px-1">
+                {copy.myRoomsTitle}
+              </h2>
+              {userRooms.map((room) => {
+                const cover = getCoverOption(room.coverColor);
+                return (
+                  <div
+                    key={room.id}
+                    data-testid={`user-room-card-${room.id}`}
+                    className="rounded-2xl border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    style={{ background: cover.gradient }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: cover.hex }}
+                          aria-hidden="true"
+                        />
+                        <span className="text-sm sm:text-base font-semibold text-[#F4F1EA] truncate">
+                          {room.name}
+                        </span>
+                      </div>
+                      {room.description && (
+                        <p className="text-xs text-[#E5E2DA]/80 truncate mt-0.5">
+                          {room.description}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-[#E5E2DA]/85">
+                        <span className="inline-flex items-center gap-1">
+                          {room.privacy === 'private' ? (
+                            <Lock className="w-3 h-3 text-[#F2C15A]" />
+                          ) : (
+                            <Globe className="w-3 h-3 text-[#F2C15A]" />
+                          )}
+                          {room.privacy === 'private' ? copy.privateTag : copy.publicTag}
+                        </span>
+                        {room.privacy === 'private' && room.inviteCode && (
+                          <span className="font-mono font-semibold text-[#F2C15A]">
+                            {room.inviteCode}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenUserRoom(room)}
+                        data-testid="my-room-open-button"
+                        className="min-h-[36px] px-3 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold cursor-pointer"
+                      >
+                        {copy.open}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onShareUserRoom(room)}
+                        aria-label={copy.share}
+                        title={copy.share}
+                        data-testid="my-room-share-button"
+                        className="w-9 h-9 rounded-xl bg-[#0B1221]/65 hover:bg-[#0B1221]/85 border border-white/12 text-[#F4F1EA] flex items-center justify-center cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-[#F2C15A]" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteUserRoom(room.id)}
+                        aria-label={copy.del}
+                        title={copy.del}
+                        data-testid="my-room-delete-button"
+                        className="w-9 h-9 rounded-xl bg-[#0B1221]/65 hover:bg-[#4A1E24] border border-white/12 text-[#F4F1EA] flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 text-[#F7B267]" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Existing 5 Mood Rooms */}
           <div className="flex flex-col gap-2.5">
             {MOODS.map((mood) => (
               <button
@@ -140,21 +340,21 @@ export function HomeScreen({
                 type="button"
                 onClick={() => onOpenMoodRoom(mood.id)}
                 data-testid={`room-card-${mood.id}`}
-                className="group w-full min-h-[68px] px-4 py-3.5 rounded-2xl bg-[#141F36] hover:bg-[#1A2742] border border-white/8 hover:border-[#F2C15A]/50 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2C15A] cursor-pointer"
+                className="group w-full min-h-[66px] px-4 py-3 rounded-2xl bg-[#141F36] hover:bg-[#1A2742] border border-white/8 hover:border-[#F2C15A]/50 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2C15A] cursor-pointer"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
-                    className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                    className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
                     style={{ backgroundColor: mood.accentTint }}
                   >
                     <MoodIcon name={mood.iconName} />
                   </div>
                   <div className="min-w-0">
-                    <span className="block text-base font-semibold text-[#F4F1EA] truncate">
+                    <span className="block text-sm sm:text-base font-semibold text-[#F4F1EA] truncate">
                       {mood.roomTitle[lang]}
                     </span>
                     <span className="block text-xs text-[#9AA8C4] truncate">
-                      {mood.label[lang]}
+                      {mood.label[lang]} · {copy.peopleCount}
                     </span>
                   </div>
                 </div>
@@ -352,6 +552,19 @@ export function HomeScreen({
                   <span>{copy.shareApp}</span>
                 </button>
               </div>
+
+              {onOpenAdmin && (
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    data-testid="profile-admin-link"
+                    onClick={onOpenAdmin}
+                    className="text-xs font-medium text-[#9AA8C4] hover:text-[#F2C15A] transition-colors cursor-pointer px-1 py-0.5 rounded focus-visible:outline-2 focus-visible:outline-[#F2C15A]"
+                  >
+                    Admin
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         </div>

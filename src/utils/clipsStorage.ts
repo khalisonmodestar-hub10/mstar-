@@ -1,0 +1,141 @@
+export const CLIPS_STORAGE_KEY = 'mstar_clips';
+
+export interface ClipComment {
+  id: string;
+  author: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface ClipMetadata {
+  id: string;
+  title: string;
+  author: string;
+  posterUrl?: string;
+  isUploaded: boolean;
+  likes: number;
+  likedByMe: boolean;
+  comments: ClipComment[];
+  createdAt: number;
+}
+
+export interface StorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+}
+
+export const STARTER_CLIPS: ClipMetadata[] = [
+  {
+    id: 'starter-rain',
+    title: 'Mvua ya Usiku',
+    author: 'Mstar',
+    posterUrl: '/src/assets/images/movie_rooftop_rain_1798533453015.jpg',
+    isUploaded: false,
+    likes: 24,
+    likedByMe: false,
+    comments: [
+      {
+        id: 'sc-1',
+        author: 'Amani',
+        text: 'Hii sauti ya mvua inatuliza sana.',
+        timestamp: '22:14',
+      },
+    ],
+    createdAt: 1,
+  },
+  {
+    id: 'starter-sea',
+    title: 'Bahari ya Nyota',
+    author: 'Mstar',
+    posterUrl: '/src/assets/images/movie_coastal_night_1798533452460.jpg',
+    isUploaded: false,
+    likes: 18,
+    likedByMe: false,
+    comments: [
+      {
+        id: 'sc-2',
+        author: 'Zawadi',
+        text: 'Anga zuri sana usiku huu.',
+        timestamp: '23:02',
+      },
+    ],
+    createdAt: 2,
+  },
+  {
+    id: 'starter-fire',
+    title: 'Moto wa Jioni',
+    author: 'Mstar',
+    posterUrl: '/src/assets/images/movie_campfire_stories_1798533453126.jpg',
+    isUploaded: false,
+    likes: 31,
+    likedByMe: false,
+    comments: [],
+    createdAt: 3,
+  },
+];
+
+function getSafeStorage(storage?: StorageLike | null): StorageLike | null {
+  if (storage !== undefined) return storage;
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function deriveClipTitle(filename: string): string {
+  const withoutExt = filename.replace(/\.[^.]+$/, '');
+  const cleaned = withoutExt.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned || filename.trim() || 'Clip';
+}
+
+export function readClips(storage?: StorageLike | null): ClipMetadata[] {
+  const store = getSafeStorage(storage);
+  if (!store) return STARTER_CLIPS;
+  try {
+    const raw = store.getItem(CLIPS_STORAGE_KEY);
+    if (!raw) return STARTER_CLIPS;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return STARTER_CLIPS;
+    const clean = parsed.filter(
+      (item): item is ClipMetadata =>
+        Boolean(item) && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string',
+    );
+    return clean.length > 0 ? clean : STARTER_CLIPS;
+  } catch {
+    return STARTER_CLIPS;
+  }
+}
+
+export function writeClips(clips: ClipMetadata[], storage?: StorageLike | null): void {
+  const store = getSafeStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(CLIPS_STORAGE_KEY, JSON.stringify(clips));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function toggleClipLike(clips: ClipMetadata[], clipId: string): ClipMetadata[] {
+  return clips.map((clip) => {
+    if (clip.id !== clipId) return clip;
+    const nextLiked = !clip.likedByMe;
+    return {
+      ...clip,
+      likedByMe: nextLiked,
+      likes: Math.max(0, clip.likes + (nextLiked ? 1 : -1)),
+    };
+  });
+}
+
+export function addClipComment(
+  clips: ClipMetadata[],
+  clipId: string,
+  comment: ClipComment,
+): ClipMetadata[] {
+  return clips.map((clip) =>
+    clip.id === clipId ? { ...clip, comments: [...clip.comments, comment] } : clip,
+  );
+}

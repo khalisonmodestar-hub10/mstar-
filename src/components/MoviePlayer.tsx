@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film, FolderOpen, Link2, Plus, X } from 'lucide-react';
+import { Film, FolderOpen, Link2, Pause, Play, Plus, X } from 'lucide-react';
 import { UI_COPY } from '../shared/mstarData.ts';
 import type { Language, MovieDef } from '../shared/types.ts';
 import { parseVideoLink } from '../utils/videoSource.ts';
@@ -27,6 +27,7 @@ interface MoviePlayerProps {
   compact?: boolean;
   onLog?: (category: LogCategory, message: string) => void;
   onWatchProgress?: (payload: WatchProgressPayload) => void;
+  showHostControls?: boolean;
 }
 
 const REACTION_EMOJIS = ['❤️', '😂', '🔥', '👏'] as const;
@@ -87,6 +88,7 @@ export function MoviePlayer({
   compact = false,
   onLog,
   onWatchProgress,
+  showHostControls = false,
 }: MoviePlayerProps) {
   const copy = UI_COPY[lang];
   const pCopy = PLAYER_COPY[lang];
@@ -97,6 +99,7 @@ export function MoviePlayer({
   const [linkDraft, setLinkDraft] = useState('');
   const [linkError, setLinkError] = useState('');
   const [videoError, setVideoError] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [playbackStats, setPlaybackStats] = useState({ currentTime: 0, duration: 0 });
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
 
@@ -548,14 +551,17 @@ export function MoviePlayer({
               emitLog('video', `Video loaded: "${activeTitle}" ${getVideoTimeSummary()}`);
             }}
             onPlay={() => {
+              setIsPlaying(true);
               syncPlaybackStats();
               emitLog('video', `Video play: ${getVideoTimeSummary()}`);
             }}
             onPlaying={() => {
+              setIsPlaying(true);
               syncPlaybackStats();
               emitLog('video', `Video playing: ${getVideoTimeSummary()}`);
             }}
             onPause={() => {
+              setIsPlaying(false);
               syncPlaybackStats();
               const el = videoRef.current;
               if (el) {
@@ -679,10 +685,41 @@ export function MoviePlayer({
             </button>
           ))}
         </div>
-        {!compact && (
-          <span className="text-[11px] text-[#9AA8C4] truncate">
-            {lang === 'sw' ? 'Gusa hisia' : 'Tap a reaction'}
-          </span>
+        {showHostControls && media.kind !== 'youtube' ? (
+          <button
+            type="button"
+            data-testid="host-play-pause-button"
+            onClick={() => {
+              const el = videoRef.current;
+              if (!el) return;
+              if (el.paused) {
+                el.play().catch(() => undefined);
+                setIsPlaying(true);
+              } else {
+                el.pause();
+                setIsPlaying(false);
+              }
+            }}
+            className="min-h-[36px] px-3 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            {isPlaying ? (
+              <>
+                <Pause className="w-3.5 h-3.5" fill="currentColor" />
+                <span>{lang === 'sw' ? 'Simamisha' : 'Pause'}</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5" fill="currentColor" />
+                <span>{lang === 'sw' ? 'Cheza' : 'Play'}</span>
+              </>
+            )}
+          </button>
+        ) : (
+          !compact && (
+            <span className="text-[11px] text-[#9AA8C4] truncate">
+              {lang === 'sw' ? 'Gusa hisia' : 'Tap a reaction'}
+            </span>
+          )
         )}
       </div>
     </section>

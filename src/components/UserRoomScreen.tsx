@@ -1,0 +1,238 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Globe, Lock, Send, Share2, Users } from 'lucide-react';
+import {
+  getCoverOption,
+  roomsService,
+  type UserRoom,
+  type UserRoomMessage,
+} from '../services/roomsService.ts';
+import { formatShortClock } from '../shared/mstarLogic.ts';
+import type { Language, MovieDef } from '../shared/types.ts';
+import { MoviePlayer, type WatchProgressPayload } from './MoviePlayer.tsx';
+
+interface UserRoomScreenProps {
+  room: UserRoom;
+  movie: MovieDef;
+  lang: Language;
+  displayName: string;
+  onBack: () => void;
+  onOpenMoviePicker: () => void;
+  onShareRoom: (room: UserRoom) => void;
+  onWatchProgress?: (payload: WatchProgressPayload) => void;
+}
+
+const COPY = {
+  sw: {
+    back: 'Rudi',
+    share: 'Shiriki',
+    publicTag: 'Wazi',
+    privateTag: 'Binafsi',
+    codeLabel: 'Code',
+    members: 'watu',
+    hostBadge: 'Mwenyeji',
+    chatTitle: 'Gumzo la chumba',
+    chatPlaceholder: 'Andika ujumbe…',
+    chatEmpty: 'Anzisha mazungumzo hapa.',
+    send: 'Tuma',
+  },
+  en: {
+    back: 'Back',
+    share: 'Share',
+    publicTag: 'Public',
+    privateTag: 'Private',
+    codeLabel: 'Code',
+    members: 'members',
+    hostBadge: 'Host',
+    chatTitle: 'Room chat',
+    chatPlaceholder: 'Write a message…',
+    chatEmpty: 'Start chatting here.',
+    send: 'Send',
+  },
+} as const;
+
+export function UserRoomScreen({
+  room,
+  movie,
+  lang,
+  displayName,
+  onBack,
+  onOpenMoviePicker,
+  onShareRoom,
+  onWatchProgress,
+}: UserRoomScreenProps) {
+  const copy = COPY[lang];
+  const cover = getCoverOption(room.coverColor);
+  const [messages, setMessages] = useState<UserRoomMessage[]>(() =>
+    roomsService.readRoomMessages(room.id),
+  );
+  const [draft, setDraft] = useState('');
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMessages(roomsService.readRoomMessages(room.id));
+  }, [room.id]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length]);
+
+  const handleSend = (event: React.FormEvent) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    const next: UserRoomMessage[] = [
+      ...messages,
+      {
+        id: `umsg-${Date.now()}`,
+        senderName: displayName,
+        text,
+        timestamp: formatShortClock(),
+        isSelf: true,
+      },
+    ];
+    setMessages(next);
+    roomsService.writeRoomMessages(room.id, next);
+    setDraft('');
+  };
+
+  return (
+    <div
+      data-testid="user-room-screen"
+      className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-24 lg:pb-10"
+    >
+      {/* Room Header with cover color accent */}
+      <div
+        className="rounded-2xl border border-white/10 p-3.5 sm:p-4 mb-4 flex items-center justify-between gap-3"
+        style={{ background: cover.gradient }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={copy.back}
+            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#0B1221]/65 hover:bg-[#0B1221]/85 border border-white/12 text-[#F4F1EA] flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span className="text-xs font-medium hidden sm:inline">{copy.back}</span>
+          </button>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="font-display text-lg sm:text-xl font-semibold text-[#F4F1EA] truncate">
+                {room.name}
+              </h1>
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: cover.hex }}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#E5E2DA]/85 mt-0.5">
+              <span className="inline-flex items-center gap-1">
+                {room.privacy === 'private' ? (
+                  <Lock className="w-3 h-3 text-[#F2C15A]" />
+                ) : (
+                  <Globe className="w-3 h-3 text-[#F2C15A]" />
+                )}
+                {room.privacy === 'private' ? copy.privateTag : copy.publicTag}
+              </span>
+              {room.privacy === 'private' && room.inviteCode && (
+                <span data-testid="user-room-code" className="font-mono font-semibold text-[#F2C15A]">
+                  {copy.codeLabel}: {room.inviteCode}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <Users className="w-3 h-3" />
+                {room.memberCount} {copy.members}
+              </span>
+              <span className="text-[#F2C15A]/90">{copy.hostBadge}: {room.hostName}</span>
+            </div>
+            {room.description && (
+              <p className="text-xs text-[#E5E2DA]/75 truncate mt-0.5">{room.description}</p>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onShareRoom(room)}
+          data-testid="user-room-share-button"
+          aria-label={copy.share}
+          className="min-h-[38px] px-3 rounded-xl bg-[#0B1221]/65 hover:bg-[#0B1221]/85 border border-white/12 text-xs font-semibold text-[#F4F1EA] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Share2 className="w-3.5 h-3.5 text-[#F2C15A]" />
+          <span className="hidden sm:inline">{copy.share}</span>
+        </button>
+      </div>
+
+      {/* Main Grid: MoviePlayer (with host play/pause + reactions + file picker) & Chat */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+        <div className="lg:col-span-7">
+          <MoviePlayer
+            movie={movie}
+            lang={lang}
+            isPremium={false}
+            onOpenPicker={onOpenMoviePicker}
+            showHostControls
+            onWatchProgress={onWatchProgress}
+          />
+        </div>
+
+        <section
+          aria-label={copy.chatTitle}
+          className="lg:col-span-5 rounded-2xl bg-[#141F36] border border-white/8 flex flex-col h-[360px] lg:h-[460px] overflow-hidden"
+        >
+          <div className="px-4 py-3 border-b border-white/8 shrink-0">
+            <h2 className="font-display text-base font-semibold text-[#F4F1EA]">
+              {copy.chatTitle}
+            </h2>
+          </div>
+
+          <div
+            data-testid="user-room-messages"
+            className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5 mstar-scroll"
+          >
+            {messages.length === 0 ? (
+              <p className="text-xs text-[#9AA8C4] text-center py-6">{copy.chatEmpty}</p>
+            ) : (
+              messages.map((msg) => (
+                <div key={msg.id} className="flex flex-col items-end">
+                  <div className="text-[11px] text-[#9AA8C4] mb-0.5">
+                    <span className="font-medium text-[#E5E2DA]">{msg.senderName}</span> · {msg.timestamp}
+                  </div>
+                  <p className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#F2C15A]/18 border border-[#F2C15A]/30 px-3 py-2 text-sm text-[#F4F1EA] break-words">
+                    {msg.text}
+                  </p>
+                </div>
+              ))
+            )}
+            <div ref={endRef} />
+          </div>
+
+          <form
+            onSubmit={handleSend}
+            className="shrink-0 p-2.5 border-t border-white/8 bg-[#101A30] flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={copy.chatPlaceholder}
+              maxLength={300}
+              data-testid="user-room-chat-input"
+              className="flex-1 min-w-0 min-h-[42px] px-3.5 rounded-xl bg-[#0B1221] border border-white/10 focus:border-[#F2C15A] text-sm text-[#F4F1EA] placeholder:text-[#9AA8C4]/70 focus:outline-none"
+            />
+            <button
+              type="submit"
+              aria-label={copy.send}
+              data-testid="user-room-chat-send"
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-sm font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </section>
+      </div>
+    </div>
+  );
+}

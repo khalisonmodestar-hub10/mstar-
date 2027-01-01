@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Analytics } from '@vercel/analytics/react';
-import { Globe, Home, MessageCircle } from 'lucide-react';
+import { Clapperboard, Globe, Home, MessageCircle } from 'lucide-react';
 import { MOODS, MOVIES, ROOM_COMPANIONS, SEED_MESSAGES, UI_COPY } from './shared/mstarData.ts';
 import {
   appendUniqueMessage,
@@ -23,6 +23,9 @@ import type {
   RoomMember,
   ServerToClientEvent,
 } from './shared/types.ts';
+import { AdminDashboardScreen } from './components/AdminDashboardScreen.tsx';
+import { ClipsScreen } from './components/ClipsScreen.tsx';
+import { CreateUserRoomModal } from './components/CreateUserRoomModal.tsx';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LanguageScreen } from './components/LanguageScreen.tsx';
 import { OfflineBanner } from './components/OfflineBanner.tsx';
@@ -31,7 +34,13 @@ import { MoviePickerModal, PrivateRoomModal } from './components/Modals.tsx';
 import { type WatchProgressPayload } from './components/MoviePlayer.tsx';
 import { PremiumScreen } from './components/PremiumScreen.tsx';
 import { RoomScreen } from './components/RoomScreen.tsx';
+import { UserRoomScreen } from './components/UserRoomScreen.tsx';
 import { UsernameModal } from './components/UsernameModal.tsx';
+import {
+  roomsService,
+  type CreateRoomInput,
+  type UserRoom,
+} from './services/roomsService.ts';
 import { useNetworkStatus } from './hooks/useNetworkStatus.ts';
 import { trackEvent } from './utils/analytics.ts';
 import {
@@ -131,6 +140,11 @@ export default function App() {
     readContinueWatching(),
   );
 
+  // User-created watch rooms (via swappable roomsService data layer)
+  const [userRooms, setUserRooms] = useState<UserRoom[]>([]);
+  const [activeUserRoom, setActiveUserRoom] = useState<UserRoom | null>(null);
+  const [createRoomModalOpen, setCreateRoomModalOpen] = useState(false);
+
   const [isPremium, setIsPremium] = useState<boolean>(() => {
     try {
       return localStorage.getItem(STORAGE_KEYS.premium) === '1';
@@ -140,8 +154,10 @@ export default function App() {
   });
 
   const [isOwner, setIsOwner] = useState<boolean>(() => readOwnerMode());
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [pinPromptOpen, setPinPromptOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState('');
+  const [pinError, setPinError] = useState('');
   const longPressTimerRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
 
@@ -209,6 +225,38 @@ export default function App() {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load user-created rooms and handle /?code=123456 or /?uroom=<id> deep links
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const loaded = await roomsService.listRooms();
+      if (cancelled) return;
+      setUserRooms(loaded);
+
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const targetCode = params.get('code') || params.get('uroom');
+        if (targetCode) {
+          const found = await roomsService.joinRoom(targetCode);
+          if (!cancelled && found) {
+            setActiveUserRoom(found);
+            setScreen('user-room');
+            trackEvent('room_opened', {
+              room: found.id,
+              isPrivate: found.privacy === 'private',
+              source: 'invite_code',
+            });
+          }
+        }
+      } catch {
+        // Ignore malformed query params
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const copy = UI_COPY[lang];
@@ -474,6 +522,94 @@ export default function App() {
     }
   }, [lang]);
 
+  const handleCreateUserRoom = useCallback(async (input: CreateRoomInput) => {
+    const created = await roomsService.createRoom(input);
+    const updated = await roomsService.listRooms();
+    setUserRooms(updated);
+    setActiveUserRoom(created);
+    trackEvent('room_opened', {
+      room: created.id,
+      isPrivate: created.privacy === 'private',
+    });
+    setScreen('user-room');
+    setToast(
+      created.privacy === 'private' && created.inviteCode
+        ? lang === 'sw'
+          ? `Code: ${created.inviteCode}`
+          : `Code: ${created.inviteCode}`
+        : lang === 'sw'
+          ? 'Chumba kimeundwa'
+          : 'Room created',
+    );
+  }, [lang]);
+
+  const handleOpenUserRoom = useCallback((room: UserRoom) => {
+    setActiveUserRoom(room);
+    trackEvent('room_opened', {
+      room: room.id,
+      isPrivate: room.privacy === 'private',
+    });
+    setScreen('user-room');
+  }, []);
+
+  const handleJoinByCode = useCallback(async (code: string): Promise<boolean> => {
+    const found = await roomsService.joinRoom(code);
+    if (!found) return false;
+    setActiveUserRoom(found);
+    trackEvent('room_opened', {
+      room: found.id,
+      isPrivate: found.privacy === 'private',
+      source: 'code_join',
+    });
+    setScreen('user-room');
+    return true;
+  }, []);
+
+  const handleShareUserRoom = useCallback(
+    async (room: UserRoom) => {
+      const origin = window.location.origin;
+      const url =
+        room.privacy === 'private' && room.inviteCode
+          ? `${origin}/?code=${encodeURIComponent(room.inviteCode)}`
+          : `${origin}/?uroom=${encodeURIComponent(room.id)}`;
+      const codeNote =
+        room.privacy === 'private' && room.inviteCode ? ` (Code: ${room.inviteCode})` : '';
+      const outcome = await shareOrCopyLink({
+        title: `Mstar · ${room.name}`,
+        text:
+          lang === 'sw'
+            ? `Jiunge kwenye chumba "${room.name}"${codeNote}`
+            : `Join room "${room.name}"${codeNote}`,
+        url,
+      });
+      if (outcome === 'copied') {
+        setToast(
+          room.privacy === 'private' && room.inviteCode
+            ? `Link & Code ${room.inviteCode} zimenakiliwa`
+            : lang === 'sw'
+              ? 'Link imenakiliwa'
+              : 'Link copied',
+        );
+      }
+    },
+    [lang],
+  );
+
+  const handleDeleteUserRoom = useCallback(
+    async (roomId: string) => {
+      const removed = await roomsService.deleteRoom(roomId);
+      if (!removed) return;
+      const updated = await roomsService.listRooms();
+      setUserRooms(updated);
+      if (activeUserRoom?.id === roomId) {
+        setActiveUserRoom(null);
+        setScreen((prev) => (prev === 'user-room' ? 'home' : prev));
+      }
+      setToast(lang === 'sw' ? 'Chumba kimefutwa' : 'Room deleted');
+    },
+    [activeUserRoom, lang],
+  );
+
   const handleShareRoom = useCallback(async () => {
     const slug = getRoomSlug(activeMoodId, activeMovieId);
     const url = buildRoomInviteUrl(window.location.origin, slug);
@@ -728,14 +864,19 @@ export default function App() {
     };
   }, [clearLongPress]);
 
+  const openPinPrompt = useCallback(() => {
+    setPinDraft('');
+    setPinError('');
+    setPinPromptOpen(true);
+  }, []);
+
   const handleLogoPointerDown = () => {
     longPressFiredRef.current = false;
     clearLongPress();
     longPressTimerRef.current = window.setTimeout(() => {
       longPressTimerRef.current = null;
       longPressFiredRef.current = true;
-      setPinDraft('');
-      setPinPromptOpen(true);
+      openPinPrompt();
     }, OWNER_LONG_PRESS_MS);
   };
 
@@ -752,14 +893,21 @@ export default function App() {
     if (checkOwnerPin(pinDraft)) {
       writeOwnerMode(true);
       setIsOwner(true);
+      setAdminUnlocked(true);
+      setPinDraft('');
+      setPinError('');
+      setPinPromptOpen(false);
+      setScreen('admin');
+      return;
     }
-    setPinDraft('');
-    setPinPromptOpen(false);
+    setPinError('PIN siyo sahihi');
   };
 
   const handleExitOwner = useCallback(() => {
     writeOwnerMode(false);
     setIsOwner(false);
+    setAdminUnlocked(false);
+    setScreen((prev) => (prev === 'admin' ? 'home' : prev));
   }, []);
 
   if (screen === 'language') {
@@ -813,10 +961,22 @@ export default function App() {
               type="button"
               onClick={() => setScreen('room')}
               className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                screen === 'room' ? 'text-[#F2C15A]' : 'text-[#C4CEE0] hover:text-[#F4F1EA]'
+                screen === 'room' || screen === 'user-room'
+                  ? 'text-[#F2C15A]'
+                  : 'text-[#C4CEE0] hover:text-[#F4F1EA]'
               }`}
             >
               {copy.navRoom}
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen('clips')}
+              data-testid="nav-clips-desktop"
+              className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                screen === 'clips' ? 'text-[#F2C15A]' : 'text-[#C4CEE0] hover:text-[#F4F1EA]'
+              }`}
+            >
+              Clips
             </button>
           </nav>
 
@@ -841,13 +1001,24 @@ export default function App() {
           <HomeScreen
             lang={lang}
             displayName={displayName}
+            userRooms={userRooms}
             continueWatching={continueWatching}
             onSaveName={handleSaveName}
             onOpenMoodRoom={handleOpenMoodRoom}
+            onOpenCreateRoom={() => setCreateRoomModalOpen(true)}
+            onOpenUserRoom={handleOpenUserRoom}
+            onJoinByCode={handleJoinByCode}
+            onShareUserRoom={(room) => {
+              void handleShareUserRoom(room);
+            }}
+            onDeleteUserRoom={(id) => {
+              void handleDeleteUserRoom(id);
+            }}
             onContinueWatching={handleContinueWatching}
             onShareApp={() => {
               void handleShareApp();
             }}
+            onOpenAdmin={openPinPrompt}
           />
         )}
 
@@ -887,6 +1058,29 @@ export default function App() {
           />
         )}
 
+        {screen === 'user-room' && activeUserRoom && (
+          <UserRoomScreen
+            room={activeUserRoom}
+            movie={activeMovie}
+            lang={lang}
+            displayName={displayName}
+            onBack={() => setScreen('home')}
+            onOpenMoviePicker={() => setMoviePickerOpen(true)}
+            onShareRoom={(room) => {
+              void handleShareUserRoom(room);
+            }}
+            onWatchProgress={handleWatchProgress}
+          />
+        )}
+
+        {screen === 'clips' && (
+          <ClipsScreen
+            lang={lang}
+            displayName={displayName}
+            onToast={(msg) => setToast(msg)}
+          />
+        )}
+
         {screen === 'premium' && (
           <PremiumScreen
             lang={lang}
@@ -897,20 +1091,31 @@ export default function App() {
             onReturnHome={() => setScreen('home')}
           />
         )}
+
+        {screen === 'admin' && adminUnlocked && (
+          <AdminDashboardScreen
+            lang={lang}
+            onBack={() => setScreen('home')}
+            onExitAdmin={handleExitOwner}
+            onDeleteRoom={handleDeleteUserRoom}
+          />
+        )}
       </main>
 
       {/* Quiet desktop footer */}
-      <footer className="hidden md:block border-t border-white/6 py-5">
-        <div className="max-w-6xl mx-auto px-8 flex items-center justify-between text-xs text-[#9AA8C4]">
-          <span>{copy.footerNote}</span>
-          <span>Kiswahili <span aria-hidden="true">·</span> English</span>
-        </div>
-      </footer>
+      {screen !== 'clips' && (
+        <footer className="hidden md:block border-t border-white/6 py-5">
+          <div className="max-w-6xl mx-auto px-8 flex items-center justify-between text-xs text-[#9AA8C4]">
+            <span>{copy.footerNote}</span>
+            <span>Kiswahili <span aria-hidden="true">·</span> English</span>
+          </div>
+        </footer>
+      )}
 
-      {/* Mobile Fixed Bottom Navigation Bar (Premium hidden until payments are ready) */}
+      {/* Mobile Fixed Bottom Navigation Bar (Nyumbani · Chumba · Clips) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] pb-safe bg-[#0B1221]/92 backdrop-blur-md border-t border-white/10 grid grid-cols-2 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] pb-safe bg-[#0B1221]/92 backdrop-blur-md border-t border-white/10 grid grid-cols-3 items-center"
       >
         <button
           type="button"
@@ -927,15 +1132,38 @@ export default function App() {
           type="button"
           onClick={() => setScreen('room')}
           className={`flex flex-col items-center justify-center h-full gap-0.5 cursor-pointer transition-colors ${
-            screen === 'room' ? 'text-[#F2C15A]' : 'text-[#9AA8C4]'
+            screen === 'room' || screen === 'user-room' ? 'text-[#F2C15A]' : 'text-[#9AA8C4]'
           }`}
         >
-          <MessageCircle className="w-5 h-5" strokeWidth={screen === 'room' ? 2.2 : 1.7} />
+          <MessageCircle
+            className="w-5 h-5"
+            strokeWidth={screen === 'room' || screen === 'user-room' ? 2.2 : 1.7}
+          />
           <span className="text-[10px] font-medium whitespace-nowrap">{copy.navRoom}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setScreen('clips')}
+          data-testid="nav-clips-mobile"
+          className={`flex flex-col items-center justify-center h-full gap-0.5 cursor-pointer transition-colors ${
+            screen === 'clips' ? 'text-[#F2C15A]' : 'text-[#9AA8C4]'
+          }`}
+        >
+          <Clapperboard className="w-5 h-5" strokeWidth={screen === 'clips' ? 2.2 : 1.7} />
+          <span className="text-[10px] font-medium whitespace-nowrap">Clips</span>
         </button>
       </nav>
 
       {/* Modals */}
+      <CreateUserRoomModal
+        open={createRoomModalOpen}
+        lang={lang}
+        hostName={displayName}
+        onCreate={handleCreateUserRoom}
+        onClose={() => setCreateRoomModalOpen(false)}
+      />
+
       <MoviePickerModal
         open={moviePickerOpen}
         lang={lang}
@@ -975,7 +1203,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Hidden PIN prompt (no hints or owner wording) */}
+      {/* Owner PIN prompt */}
       {pinPromptOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -987,6 +1215,7 @@ export default function App() {
             data-testid="pin-prompt-dialog"
             onClick={() => {
               setPinDraft('');
+              setPinError('');
               setPinPromptOpen(false);
             }}
           >
@@ -1000,19 +1229,33 @@ export default function App() {
               </label>
               <input
                 id="mstar-pin-input"
+                data-testid="pin-input"
                 type="password"
                 inputMode="numeric"
                 autoComplete="off"
                 autoFocus
                 value={pinDraft}
-                onChange={(event) => setPinDraft(event.target.value)}
+                onChange={(event) => {
+                  setPinDraft(event.target.value);
+                  if (pinError) setPinError('');
+                }}
                 className="w-full min-h-[42px] px-3 rounded-xl bg-[#0B1221] border border-white/12 focus:border-[#F2C15A] text-sm text-[#F4F1EA] tracking-widest focus:outline-none"
               />
+              {pinError && (
+                <p
+                  data-testid="pin-error"
+                  role="alert"
+                  className="text-xs font-medium text-[#F7B267]"
+                >
+                  {pinError}
+                </p>
+              )}
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setPinDraft('');
+                    setPinError('');
                     setPinPromptOpen(false);
                   }}
                   className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-medium text-[#C4CEE0] cursor-pointer"
@@ -1021,6 +1264,7 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
+                  data-testid="pin-submit-button"
                   className="min-h-[36px] px-3.5 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-xs font-semibold text-[#0B1221] cursor-pointer"
                 >
                   OK

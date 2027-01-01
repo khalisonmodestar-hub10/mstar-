@@ -4,7 +4,7 @@ export type MoodId = 'lonely' | 'thoughts' | 'sleep' | 'laugh' | 'friends';
 
 export type ChatTranslationMode = 'original' | 'sw' | 'en';
 
-export type AppScreen = 'language' | 'home' | 'room' | 'premium';
+export type AppScreen = 'language' | 'home' | 'room' | 'user-room' | 'clips' | 'premium' | 'admin';
 
 export type PaymentMethodId = 'mpesa' | 'tigopesa' | 'airtelmoney' | 'card';
 
