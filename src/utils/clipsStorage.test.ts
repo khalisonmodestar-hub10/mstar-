@@ -5,6 +5,7 @@ import {
   CLIPS_STORAGE_KEY,
   STARTER_CLIPS,
   addClipComment,
+  clearClipsMutedPref,
   deriveClipTitle,
   formatClipDisplayTitle,
   isHashLikeTitle,
@@ -23,6 +24,9 @@ function createMemoryStorage(): StorageLike {
     getItem: (k) => map.get(k) ?? null,
     setItem: (k, v) => {
       map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
     },
   };
 }
@@ -56,15 +60,26 @@ test('deriveClipTitle, toggleClipLike, addClipComment, and writeClips work clean
   assert.equal(reloaded[0].comments[reloaded[0].comments.length - 1].text, 'Kali sana!');
 });
 
-test('readClipsSoundPref and writeClipsSoundPref persist sound on/off choice', () => {
+test('clearClipsMutedPref clears stale muted values and defaults sound ON', () => {
   const store = createMemoryStorage();
   assert.equal(readClipsSoundPref(store), true);
+
+  store.setItem(CLIPS_SOUND_STORAGE_KEY, 'off');
+  clearClipsMutedPref(store);
+  assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), null);
+
+  store.setItem(CLIPS_SOUND_STORAGE_KEY, 'muted');
+  assert.equal(readClipsSoundPref(store), true);
+  assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), null);
+
+  store.setItem(CLIPS_SOUND_STORAGE_KEY, 'false');
+  assert.equal(readClipsSoundPref(store), true);
+  assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), null);
+
   writeClipsSoundPref(false, store);
-  assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), 'off');
-  assert.equal(readClipsSoundPref(store), false);
+  assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), null);
   writeClipsSoundPref(true, store);
   assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), 'on');
-  assert.equal(readClipsSoundPref(store), true);
 });
 
 test('pruneBrokenUploadedClips removes uploaded clips missing from IndexedDB while keeping starters and valid uploads', () => {

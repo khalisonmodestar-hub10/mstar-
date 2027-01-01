@@ -23,6 +23,7 @@ export interface ClipMetadata {
 export interface StorageLike {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
+  removeItem?: (key: string) => void;
 }
 
 export const STARTER_CLIPS: ClipMetadata[] = [
@@ -142,24 +143,44 @@ export function addClipComment(
 }
 
 /**
- * Returns saved Clips sound preference. Defaults to true (sound on after first tap)
- * unless the user explicitly turned sound off.
+ * Clears any saved muted/off Clips sound preference from localStorage
+ * so Clips always default to sound ON after the first user interaction.
+ */
+export function clearClipsMutedPref(storage?: StorageLike | null): void {
+  const store = getSafeStorage(storage);
+  if (!store) return;
+  try {
+    const raw = store.getItem(CLIPS_SOUND_STORAGE_KEY)?.trim().toLowerCase();
+    if (raw === 'off' || raw === 'false' || raw === 'muted' || raw === '0') {
+      if (store.removeItem) {
+        store.removeItem(CLIPS_SOUND_STORAGE_KEY);
+      } else {
+        store.setItem(CLIPS_SOUND_STORAGE_KEY, 'on');
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Returns Clips sound preference. Clears any stale muted=true/off value
+ * and defaults to true (sound on after first tap).
  */
 export function readClipsSoundPref(storage?: StorageLike | null): boolean {
-  const store = getSafeStorage(storage);
-  if (!store) return true;
-  try {
-    return store.getItem(CLIPS_SOUND_STORAGE_KEY) !== 'off';
-  } catch {
-    return true;
-  }
+  clearClipsMutedPref(storage);
+  return true;
 }
 
 export function writeClipsSoundPref(soundOn: boolean, storage?: StorageLike | null): void {
   const store = getSafeStorage(storage);
   if (!store) return;
   try {
-    store.setItem(CLIPS_SOUND_STORAGE_KEY, soundOn ? 'on' : 'off');
+    if (soundOn) {
+      store.setItem(CLIPS_SOUND_STORAGE_KEY, 'on');
+    } else if (store.removeItem) {
+      store.removeItem(CLIPS_SOUND_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage quota errors
   }

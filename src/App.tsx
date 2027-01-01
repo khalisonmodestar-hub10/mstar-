@@ -49,7 +49,6 @@ import {
 } from './utils/continueWatching.ts';
 import {
   OWNER_LONG_PRESS_MS,
-  readOwnerMode,
   verifyOwnerPin,
   writeOwnerMode,
 } from './utils/ownerMode.ts';
@@ -152,7 +151,7 @@ export default function App() {
     }
   });
 
-  const [isOwner, setIsOwner] = useState<boolean>(() => readOwnerMode());
+  const [isOwner, setIsOwner] = useState<boolean>(false);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [pinPromptOpen, setPinPromptOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState('');
@@ -896,11 +895,15 @@ export default function App() {
     setScreen('home');
   };
 
+  useEffect(() => {
+    // Always start locked on fresh load; Owner mode/Room Log requires PIN in this session
+    writeOwnerMode(false);
+  }, []);
+
   const handlePinSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     const ok = await verifyOwnerPin(pinDraft);
     if (ok) {
-      writeOwnerMode(true);
       setIsOwner(true);
       setAdminUnlocked(true);
       setPinDraft('');
@@ -1062,7 +1065,7 @@ export default function App() {
               void handleShareRoom();
             }}
             onWatchProgress={handleWatchProgress}
-            isOwner={isOwner}
+            isOwner={isOwner && adminUnlocked}
             onExitOwner={handleExitOwner}
           />
         )}

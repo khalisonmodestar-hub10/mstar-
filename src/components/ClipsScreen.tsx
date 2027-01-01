@@ -22,15 +22,14 @@ import {
 } from '../utils/clipsDb.ts';
 import {
   addClipComment,
+  clearClipsMutedPref,
   deriveClipTitle,
   formatClipDisplayTitle,
   pruneBrokenUploadedClips,
   readClips,
-  readClipsSoundPref,
   STARTER_CLIPS,
   toggleClipLike,
   writeClips,
-  writeClipsSoundPref,
   type ClipMetadata,
 } from '../utils/clipsStorage.ts';
 import { MSTAR_SHARE_URL, shareOrCopyLink } from '../utils/share.ts';
@@ -113,13 +112,12 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
   const [commentDraft, setCommentDraft] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // Persisted sound preference + synchronous refs so React renders never re-mute after first tap
-  const initialSoundPref = readClipsSoundPref();
-  const [soundPrefOn, setSoundPrefOn] = useState<boolean>(initialSoundPref);
+  // Default sound ON after first interaction (never start locked muted from stale localStorage)
+  const [soundPrefOn, setSoundPrefOn] = useState<boolean>(true);
   const [userUnlockedAudio, setUserUnlockedAudio] = useState(false);
   const [domUnmutedById, setDomUnmutedById] = useState<Record<string, boolean>>({});
 
-  const soundPrefRef = useRef<boolean>(initialSoundPref);
+  const soundPrefRef = useRef<boolean>(true);
   const audioUnlockedRef = useRef<boolean>(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -128,6 +126,18 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
   const userPausedIdsRef = useRef<Set<string>>(new Set());
 
   const isSoundActive = soundPrefOn && userUnlockedAudio;
+
+  // Clear any saved muted=true preference from localStorage on mount
+  useEffect(() => {
+    clearClipsMutedPref();
+  }, []);
+
+  const syncIconFromVideo = useCallback((clipId: string, video: HTMLVideoElement) => {
+    const unmuted = !video.muted;
+    setDomUnmutedById((prev) =>
+      prev[clipId] === unmuted ? prev : { ...prev, [clipId]: unmuted },
+    );
+  }, []);
 
   // Revoke all created object URLs on unmount
   useEffect(() => {
@@ -238,7 +248,8 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
     };
   }, [clips]);
 
-  // Only the visible clip plays and carries sound; all off-screen clips pause and mute
+  // Ref effect: start visible clip muted only for initial autoplay; unmute after first interaction;
+  // pause and mute all off-screen clips. Icon state mirrors ref.current.muted.
   const applyAudioAndPlayback = useCallback(
     (targetIndex: number) => {
       const wantSound = soundPrefRef.current && audioUnlockedRef.current;
@@ -247,17 +258,15 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
         if (!video) return;
 
         if (idx === targetIndex) {
-          video.muted = !wantSound;
           video.volume = 1;
-          setDomUnmutedById((prev) =>
-            prev[clip.id] === wantSound ? prev : { ...prev, [clip.id]: wantSound },
-          );
+          video.muted = !wantSound;
+          syncIconFromVideo(clip.id, video);
           if (!userPausedIdsRef.current.has(clip.id)) {
             void video.play().catch((err: unknown) => {
               const errName = err instanceof Error ? err.name : '';
               if (wantSound && errName === 'NotAllowedError') {
                 video.muted = true;
-                setDomUnmutedById((prev) => ({ ...prev, [clip.id]: false }));
+                syncIconFromVideo(clip.id, video);
                 void video.play().catch(() => {});
               }
             });
@@ -265,46 +274,46 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
         } else {
           video.muted = true;
           video.pause();
-          setDomUnmutedById((prev) =>
-            prev[clip.id] === false ? prev : { ...prev, [clip.id]: false },
-          );
+          syncIconFromVideo(clip.id, video);
         }
       });
     },
-    [clips],
+    [clips, syncIconFromVideo],
   );
 
   useEffect(() => {
     applyAudioAndPlayback(activeIndex);
   }, [activeIndex, isSoundActive, videoUrls, applyAudioAndPlayback]);
 
-  // Tap on clip: permanently unlock sound on first tap (if sound pref is ON), otherwise toggle play/pause
+  // Tap on clip: on first tap set muted=false, volume=1, play(), and update icon from real muted state
   const handleClipSurfaceTap = (clipId: string) => {
     const video = videoRefs.current[clipId];
     if (!video) return;
 
     resumeAudioContextSafely();
 
-    if (!audioUnlockedRef.current && soundPrefRef.current) {
+    if (!audioUnlockedRef.current) {
       audioUnlockedRef.current = true;
+      soundPrefRef.current = true;
       setUserUnlockedAudio(true);
+      setSoundPrefOn(true);
+      clearClipsMutedPref();
       userPausedIdsRef.current.delete(clipId);
       setPausedById((prev) => ({ ...prev, [clipId]: false }));
       video.muted = false;
       video.volume = 1;
-      setDomUnmutedById((prev) => ({ ...prev, [clipId]: true }));
       void video.play().catch(() => {});
+      syncIconFromVideo(clipId, video);
       return;
     }
 
     if (video.paused) {
       userPausedIdsRef.current.delete(clipId);
       setPausedById((prev) => ({ ...prev, [clipId]: false }));
-      const shouldBeUnmuted = soundPrefRef.current && audioUnlockedRef.current;
-      video.muted = !shouldBeUnmuted;
+      video.muted = !soundPrefRef.current;
       video.volume = 1;
-      setDomUnmutedById((prev) => ({ ...prev, [clipId]: shouldBeUnmuted }));
       void video.play().catch(() => {});
+      syncIconFromVideo(clipId, video);
     } else {
       userPausedIdsRef.current.add(clipId);
       setPausedById((prev) => ({ ...prev, [clipId]: true }));
@@ -315,30 +324,36 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
   const handleToggleSound = (clipId: string, event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     const video = videoRefs.current[clipId];
-    const currentlyOn = Boolean(domUnmutedById[clipId]);
-    const nextSoundOn = !currentlyOn;
+    const currentlyMuted = video
+      ? video.muted
+      : !(soundPrefRef.current && audioUnlockedRef.current);
+    const nextMuted = !currentlyMuted;
 
-    soundPrefRef.current = nextSoundOn;
-    setSoundPrefOn(nextSoundOn);
-    writeClipsSoundPref(nextSoundOn);
-
-    if (nextSoundOn) {
+    if (!nextMuted) {
       resumeAudioContextSafely();
       audioUnlockedRef.current = true;
+      soundPrefRef.current = true;
       setUserUnlockedAudio(true);
-    }
-
-    setDomUnmutedById((prev) => ({ ...prev, [clipId]: nextSoundOn }));
-
-    if (video) {
-      if (nextSoundOn) {
+      setSoundPrefOn(true);
+      clearClipsMutedPref();
+      if (video) {
         userPausedIdsRef.current.delete(clipId);
         setPausedById((prev) => ({ ...prev, [clipId]: false }));
         video.muted = false;
         video.volume = 1;
         void video.play().catch(() => {});
+        syncIconFromVideo(clipId, video);
       } else {
+        setDomUnmutedById((prev) => ({ ...prev, [clipId]: true }));
+      }
+    } else {
+      soundPrefRef.current = false;
+      setSoundPrefOn(false);
+      if (video) {
         video.muted = true;
+        syncIconFromVideo(clipId, video);
+      } else {
+        setDomUnmutedById((prev) => ({ ...prev, [clipId]: false }));
       }
     }
   };
@@ -625,12 +640,6 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
                     <video
                       ref={(el) => {
                         videoRefs.current[clip.id] = el;
-                        if (el) {
-                          const wantSound =
-                            isVisible && soundPrefRef.current && audioUnlockedRef.current;
-                          el.volume = 1;
-                          el.muted = !wantSound;
-                        }
                       }}
                       src={videoUrl}
                       playsInline
@@ -649,10 +658,7 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
                         );
                       }}
                       onVolumeChange={(e) => {
-                        const unmuted = !e.currentTarget.muted && e.currentTarget.volume > 0;
-                        setDomUnmutedById((prev) =>
-                          prev[clip.id] === unmuted ? prev : { ...prev, [clip.id]: unmuted },
-                        );
+                        syncIconFromVideo(clip.id, e.currentTarget);
                       }}
                       aria-label={isPaused ? copy.play : copy.pause}
                       className="h-full w-full object-cover bg-[#060A14] cursor-pointer"
