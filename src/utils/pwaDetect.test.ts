@@ -47,6 +47,6 @@ test('getInstallActionMode hides button when installed and routes prompt vs iOS 
   );
   assert.equal(
     getInstallActionMode({ isInstalled: false, hasDeferredPrompt: false, isIOS: false }),
-    'hidden',
+    'fallback-guide',
   );
 });

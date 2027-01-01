@@ -34,6 +34,7 @@ function isHtmlNavigation(request: Request, url: URL): boolean {
 
 function isBypassPath(url: URL): boolean {
   if (url.origin !== self.location.origin) return false;
+  if (url.searchParams.has('_ping')) return true;
   return (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws') ||

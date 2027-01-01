@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Lock, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { MOODS, MOVIES, UI_COPY } from '../shared/mstarData.ts';
 import { validatePrivateRoomName } from '../shared/mstarLogic.ts';
 import type { Language, MoodId } from '../shared/types.ts';
@@ -19,9 +19,7 @@ export function MoviePickerModal({
   open,
   lang,
   currentMovieId,
-  isPremium,
   onSelectMovie,
-  onGoPremium,
   onClose,
 }: MoviePickerModalProps) {
   const copy = UI_COPY[lang];
@@ -62,7 +60,6 @@ export function MoviePickerModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {MOVIES.map((movie) => {
             const active = movie.id === currentMovieId;
-            const locked = movie.premiumOnly && !isPremium;
 
             return (
               <div
@@ -76,13 +73,8 @@ export function MoviePickerModal({
                     src={movie.imageUrl}
                     alt={movie.title[lang]}
                     referrerPolicy="no-referrer"
-                    className={`w-full h-full object-cover ${locked ? 'opacity-60' : ''}`}
+                    className="w-full h-full object-cover"
                   />
-                  {locked && (
-                    <div className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-[#0B1221]/85 flex items-center justify-center">
-                      <Lock className="w-3.5 h-3.5 text-[#F2C15A]" />
-                    </div>
-                  )}
                 </div>
                 <div className="p-3.5 flex-1 flex flex-col gap-2">
                   <div>
@@ -94,34 +86,21 @@ export function MoviePickerModal({
                     </p>
                   </div>
                   <div className="mt-auto pt-2">
-                    {locked ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onGoPremium();
-                        }}
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#F2C15A]/15 hover:bg-[#F2C15A]/25 text-xs font-semibold text-[#F2C15A] cursor-pointer transition-colors"
-                      >
-                        {copy.movieUnlockBtn}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectMovie(movie.id);
-                          onClose();
-                        }}
-                        className={`w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[#F2C15A] text-[#0B1221]'
-                            : 'bg-white/10 hover:bg-white/18 text-[#F4F1EA]'
-                        }`}
-                      >
-                        {active && <Check className="w-3.5 h-3.5" />}
-                        <span>{active ? copy.movieNowPlaying : copy.movieChoose}</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectMovie(movie.id);
+                        onClose();
+                      }}
+                      className={`w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#F2C15A] text-[#0B1221]'
+                          : 'bg-white/10 hover:bg-white/18 text-[#F4F1EA]'
+                      }`}
+                    >
+                      {active && <Check className="w-3.5 h-3.5" />}
+                      <span>{active ? copy.movieNowPlaying : copy.movieChoose}</span>
+                    </button>
                   </div>
                 </div>
               </div>

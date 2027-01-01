@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { trackEvent } from '../utils/analytics.ts';
 import {
   getInstallActionMode,
   isIOSSafariDevice,
@@ -23,6 +24,13 @@ export function usePWAInstall(): PWAInstallState {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const trackedInstallRef = useRef(false);
+
+  const trackInstalledOnce = useCallback(() => {
+    if (trackedInstallRef.current) return;
+    trackedInstallRef.current = true;
+    trackEvent('app_installed');
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -51,6 +59,7 @@ export function usePWAInstall(): PWAInstallState {
     const handleAppInstalled = () => {
       setIsInstalled(true);
       setDeferredPrompt(null);
+      trackInstalledOnce();
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -62,7 +71,7 @@ export function usePWAInstall(): PWAInstallState {
       window.removeEventListener('appinstalled', handleAppInstalled);
       standaloneQuery.removeEventListener('change', syncInstalled);
     };
-  }, []);
+  }, [trackInstalledOnce]);
 
   const install = useCallback(async (): Promise<boolean> => {
     if (!deferredPrompt) return false;
@@ -71,10 +80,11 @@ export function usePWAInstall(): PWAInstallState {
     if (outcome === 'accepted') {
       setIsInstalled(true);
       setDeferredPrompt(null);
+      trackInstalledOnce();
       return true;
     }
     return false;
-  }, [deferredPrompt]);
+  }, [deferredPrompt, trackInstalledOnce]);
 
   const mode = getInstallActionMode({
     isInstalled,

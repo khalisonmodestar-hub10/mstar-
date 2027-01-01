@@ -11,6 +11,14 @@ import {
   type LogCategory,
 } from '../utils/roomLogger.ts';
 
+export interface WatchProgressPayload {
+  title: string;
+  movieId?: string;
+  positionSec: number;
+  durationSec: number;
+  isLocalFile: boolean;
+}
+
 interface MoviePlayerProps {
   movie: MovieDef;
   lang: Language;
@@ -18,6 +26,15 @@ interface MoviePlayerProps {
   onOpenPicker: () => void;
   compact?: boolean;
   onLog?: (category: LogCategory, message: string) => void;
+  onWatchProgress?: (payload: WatchProgressPayload) => void;
+}
+
+const REACTION_EMOJIS = ['❤️', '😂', '🔥', '👏'] as const;
+
+interface FloatingReaction {
+  id: number;
+  emoji: string;
+  leftPct: number;
 }
 
 type ActiveMedia =
@@ -69,6 +86,7 @@ export function MoviePlayer({
   onOpenPicker,
   compact = false,
   onLog,
+  onWatchProgress,
 }: MoviePlayerProps) {
   const copy = UI_COPY[lang];
   const pCopy = PLAYER_COPY[lang];
@@ -80,17 +98,47 @@ export function MoviePlayer({
   const [linkError, setLinkError] = useState('');
   const [videoError, setVideoError] = useState(false);
   const [playbackStats, setPlaybackStats] = useState({ currentTime: 0, duration: 0 });
+  const [reactions, setReactions] = useState<FloatingReaction[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const lastLoggedTimeRef = useRef<number>(-10);
+  const lastSavedTimeRef = useRef<number>(-10);
+  const reactionIdRef = useRef<number>(1);
   const onLogRef = useRef(onLog);
   onLogRef.current = onLog;
+  const onWatchProgressRef = useRef(onWatchProgress);
+  onWatchProgressRef.current = onWatchProgress;
 
   const emitLog = (category: LogCategory, message: string) => {
     onLogRef.current?.(category, message);
+  };
+
+  const reportWatchProgress = (
+    title: string,
+    positionSec: number,
+    durationSec: number,
+    isLocalFile: boolean,
+    movieId?: string,
+  ) => {
+    onWatchProgressRef.current?.({
+      title,
+      movieId,
+      positionSec: Number.isFinite(positionSec) ? Math.max(0, positionSec) : 0,
+      durationSec: Number.isFinite(durationSec) ? Math.max(0, durationSec) : 0,
+      isLocalFile,
+    });
+  };
+
+  const triggerReaction = (emoji: string) => {
+    const id = reactionIdRef.current++;
+    const leftPct = 14 + ((id * 23) % 72);
+    setReactions((prev) => [...prev.slice(-23), { id, emoji, leftPct }]);
+    window.setTimeout(() => {
+      setReactions((prev) => prev.filter((item) => item.id !== id));
+    }, 1550);
   };
 
   const getVideoTimeSummary = () => {
@@ -205,6 +253,8 @@ export function MoviePlayer({
       src: url,
       title: file.name,
     });
+    lastSavedTimeRef.current = 0;
+    reportWatchProgress(file.name, 0, 0, true);
   };
 
   const handleOpenLinkForm = () => {
@@ -452,7 +502,7 @@ export function MoviePlayer({
 
       {/* Real Video / YouTube Playback Surface (stays mounted in same DOM slot across keyboard open/close) */}
       <div
-        className={`relative w-full bg-[#060A14] overflow-hidden rounded-b-2xl transition-[height] duration-150 ${
+        className={`relative w-full bg-[#060A14] overflow-hidden transition-[height] duration-150 ${
           compact
             ? 'h-[112px] lg:h-auto lg:aspect-[16/9] lg:max-h-[340px]'
             : 'aspect-[16/9] lg:max-h-[340px]'
@@ -480,6 +530,16 @@ export function MoviePlayer({
             src={media.kind === 'file' || media.kind === 'direct' ? media.src : undefined}
             onLoadedMetadata={() => {
               syncPlaybackStats();
+              const el = videoRef.current;
+              if (el) {
+                reportWatchProgress(
+                  activeTitle,
+                  el.currentTime,
+                  el.duration,
+                  media.kind === 'file',
+                  media.kind === 'default' ? movie.id : undefined,
+                );
+              }
               emitLog('video', `Video metadata loaded: ${getVideoTimeSummary()}`);
             }}
             onLoadedData={() => {
@@ -497,6 +557,16 @@ export function MoviePlayer({
             }}
             onPause={() => {
               syncPlaybackStats();
+              const el = videoRef.current;
+              if (el) {
+                reportWatchProgress(
+                  activeTitle,
+                  el.currentTime,
+                  el.duration,
+                  media.kind === 'file',
+                  media.kind === 'default' ? movie.id : undefined,
+                );
+              }
               emitLog('video', `Video paused: ${getVideoTimeSummary()}`);
             }}
             onWaiting={() => {
@@ -509,6 +579,16 @@ export function MoviePlayer({
             }}
             onEnded={() => {
               syncPlaybackStats();
+              const el = videoRef.current;
+              if (el) {
+                reportWatchProgress(
+                  activeTitle,
+                  el.duration || el.currentTime,
+                  el.duration,
+                  media.kind === 'file',
+                  media.kind === 'default' ? movie.id : undefined,
+                );
+              }
               emitLog('video', `Video ended: ${getVideoTimeSummary()}`);
             }}
             onTimeUpdate={() => {
@@ -519,6 +599,16 @@ export function MoviePlayer({
               if (Math.abs(now - lastLoggedTimeRef.current) >= 2) {
                 lastLoggedTimeRef.current = now;
                 emitLog('video', `Playback time: ${formatTimeAndDuration(now, el.duration)}`);
+              }
+              if (Math.abs(now - lastSavedTimeRef.current) >= 2.5) {
+                lastSavedTimeRef.current = now;
+                reportWatchProgress(
+                  activeTitle,
+                  now,
+                  el.duration,
+                  media.kind === 'file',
+                  media.kind === 'default' ? movie.id : undefined,
+                );
               }
             }}
             onError={(event) => {
@@ -537,6 +627,24 @@ export function MoviePlayer({
           />
         )}
 
+        {/* Floating emoji reactions overlay (pointer-events-none so video & controls stay tappable) */}
+        <div
+          aria-hidden="true"
+          data-testid="reaction-overlay"
+          className="pointer-events-none fixed sm:absolute inset-x-0 bottom-20 sm:bottom-3 top-10 sm:top-0 overflow-hidden z-40"
+        >
+          {reactions.map((item) => (
+            <span
+              key={item.id}
+              data-testid="floating-reaction"
+              className="mstar-reaction-float absolute bottom-2 text-3xl select-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.65)]"
+              style={{ left: `${item.leftPct}%` }}
+            >
+              {item.emoji}
+            </span>
+          ))}
+        </div>
+
         {videoError && media.kind !== 'youtube' && (
           <div
             role="alert"
@@ -544,6 +652,37 @@ export function MoviePlayer({
           >
             {pCopy.playbackError}
           </div>
+        )}
+      </div>
+
+      {/* Movie Reaction Bar */}
+      <div
+        className={`flex items-center justify-between gap-2 border-t border-white/8 bg-[#101A30] rounded-b-2xl ${
+          compact ? 'px-2 py-1' : 'px-3 py-1.5'
+        }`}
+        role="group"
+        aria-label={lang === 'sw' ? 'Hisia za filamu' : 'Movie reactions'}
+      >
+        <div className="flex items-center gap-1.5">
+          {REACTION_EMOJIS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => triggerReaction(emoji)}
+              aria-label={emoji}
+              data-testid={`reaction-btn-${emoji}`}
+              className={`rounded-xl bg-white/6 hover:bg-white/14 active:scale-90 border border-white/8 flex items-center justify-center transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
+                compact ? 'w-9 h-7 text-sm' : 'w-11 h-9 text-lg'
+              }`}
+            >
+              <span aria-hidden="true">{emoji}</span>
+            </button>
+          ))}
+        </div>
+        {!compact && (
+          <span className="text-[11px] text-[#9AA8C4] truncate">
+            {lang === 'sw' ? 'Gusa hisia' : 'Tap a reaction'}
+          </span>
         )}
       </div>
     </section>

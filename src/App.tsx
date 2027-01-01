@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Globe, Home, MessageCircle, Star } from 'lucide-react';
+import { Analytics } from '@vercel/analytics/react';
+import { Globe, Home, MessageCircle } from 'lucide-react';
 import { MOODS, MOVIES, ROOM_COMPANIONS, SEED_MESSAGES, UI_COPY } from './shared/mstarData.ts';
 import {
   appendUniqueMessage,
@@ -25,18 +26,31 @@ import type {
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LanguageScreen } from './components/LanguageScreen.tsx';
 import { OfflineBanner } from './components/OfflineBanner.tsx';
-import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { GoldStarBadge, MstarLogo } from './components/MstarLogo.tsx';
 import { MoviePickerModal, PrivateRoomModal } from './components/Modals.tsx';
+import { type WatchProgressPayload } from './components/MoviePlayer.tsx';
 import { PremiumScreen } from './components/PremiumScreen.tsx';
 import { RoomScreen } from './components/RoomScreen.tsx';
+import { UsernameModal } from './components/UsernameModal.tsx';
 import { useNetworkStatus } from './hooks/useNetworkStatus.ts';
+import { trackEvent } from './utils/analytics.ts';
+import {
+  readContinueWatching,
+  writeContinueWatching,
+  type ContinueWatchingEntry,
+} from './utils/continueWatching.ts';
 import {
   OWNER_LONG_PRESS_MS,
   checkOwnerPin,
   readOwnerMode,
   writeOwnerMode,
 } from './utils/ownerMode.ts';
+import {
+  buildRoomInviteUrl,
+  getRoomSlug,
+  resolveRoomInvite,
+} from './utils/roomInvite.ts';
+import { MSTAR_SHARE_URL, shareOrCopyLink } from './utils/share.ts';
 
 const STORAGE_KEYS = {
   lang: 'mstar_lang',
@@ -58,8 +72,29 @@ function getInitialUserId(): string {
   }
 }
 
+function getInitialRoomInvite() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return resolveRoomInvite(params.get('room'));
+  } catch {
+    return null;
+  }
+}
+
+function getHasSavedName(): boolean {
+  try {
+    return Boolean(localStorage.getItem(STORAGE_KEYS.name)?.trim());
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [userId] = useState<string>(() => getInitialUserId());
+  const initialInviteRef = useRef(getInitialRoomInvite());
+  const initialMoodId: MoodId = initialInviteRef.current?.moodId ?? 'lonely';
+  const initialMoodDef = MOODS.find((m) => m.id === initialMoodId) ?? MOODS[0];
+  const initialMovieId = initialInviteRef.current?.movieId ?? initialMoodDef.defaultMovieId;
 
   const [lang, setLang] = useState<Language>(() => {
     try {
@@ -71,6 +106,7 @@ export default function App() {
   });
 
   const [screen, setScreen] = useState<AppScreen>(() => {
+    if (initialInviteRef.current) return 'room';
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get('autostart') === '1') return 'home';
@@ -81,13 +117,19 @@ export default function App() {
     }
   });
 
+  const [hasSavedName, setHasSavedName] = useState<boolean>(() => getHasSavedName());
+
   const [displayName, setDisplayName] = useState<string>(() => {
     try {
-      return localStorage.getItem(STORAGE_KEYS.name) || 'Lina';
+      return localStorage.getItem(STORAGE_KEYS.name)?.trim() || 'Mgeni';
     } catch {
-      return 'Lina';
+      return 'Mgeni';
     }
   });
+
+  const [continueWatching, setContinueWatching] = useState<ContinueWatchingEntry | null>(() =>
+    readContinueWatching(),
+  );
 
   const [isPremium, setIsPremium] = useState<boolean>(() => {
     try {
@@ -103,17 +145,17 @@ export default function App() {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
 
-  // Active room state
-  const [activeMoodId, setActiveMoodId] = useState<MoodId>('lonely');
-  const [activeRoomId, setActiveRoomId] = useState<string>('mood-lonely');
+  // Active room state (initializes straight to invited room when /?room=... is present)
+  const [activeMoodId, setActiveMoodId] = useState<MoodId>(initialMoodId);
+  const [activeRoomId, setActiveRoomId] = useState<string>(`mood-${initialMoodId}`);
   const [isPrivateRoom, setIsPrivateRoom] = useState(false);
   const [privateRoomName, setPrivateRoomName] = useState<string | undefined>(undefined);
   const [privateRoomCode, setPrivateRoomCode] = useState<string | undefined>(undefined);
-  const [activeMovieId, setActiveMovieId] = useState<string>(MOODS[0].defaultMovieId);
-  const [roomMessages, setRoomMessages] = useState<ChatMessage[]>(SEED_MESSAGES.lonely);
+  const [activeMovieId, setActiveMovieId] = useState<string>(initialMovieId);
+  const [roomMessages, setRoomMessages] = useState<ChatMessage[]>(SEED_MESSAGES[initialMoodId]);
   const [roomMembers, setRoomMembers] = useState<RoomMember[]>(() =>
     buildRoomRoster(
-      ROOM_COMPANIONS.lonely,
+      ROOM_COMPANIONS[initialMoodId],
       [
         {
           id: userId,
@@ -154,9 +196,20 @@ export default function App() {
     privateName?: string;
     privateCode?: string;
   }>({
-    roomId: 'mood-lonely',
-    moodId: 'lonely',
+    roomId: `mood-${initialMoodId}`,
+    moodId: initialMoodId,
   });
+
+  // Track room_opened when landing directly via a /?room=... invite link
+  useEffect(() => {
+    if (initialInviteRef.current) {
+      trackEvent('room_opened', {
+        room: getRoomSlug(initialMoodId, initialMovieId),
+        source: 'invite_link',
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const copy = UI_COPY[lang];
   const activeMood = useMemo(
@@ -378,23 +431,75 @@ export default function App() {
   };
 
   const handleSaveName = (nextName: string) => {
-    setDisplayName(nextName);
+    const trimmed = nextName.trim();
+    if (!trimmed) return;
+    setDisplayName(trimmed);
+    setHasSavedName(true);
     try {
-      localStorage.setItem(STORAGE_KEYS.name, nextName);
+      localStorage.setItem(STORAGE_KEYS.name, trimmed);
     } catch {
       // Ignore storage errors
     }
   };
 
-  const handleOpenMoodRoom = (moodId: MoodId) => {
+  const handleWatchProgress = useCallback(
+    (payload: WatchProgressPayload) => {
+      const saved = writeContinueWatching({
+        title: payload.title,
+        movieId: payload.movieId,
+        roomMoodId: activeRoomRef.current.moodId,
+        positionSec: payload.positionSec,
+        durationSec: payload.durationSec,
+        isLocalFile: payload.isLocalFile,
+        updatedAt: Date.now(),
+      });
+      if (saved) {
+        setContinueWatching(saved);
+      }
+    },
+    [],
+  );
+
+  const handleShareApp = useCallback(async () => {
+    const outcome = await shareOrCopyLink({
+      title: 'Mstar',
+      text:
+        lang === 'sw'
+          ? 'Njoo tutazame movie na kupiga stori pamoja kwenye Mstar.'
+          : 'Come watch a movie and chat together on Mstar.',
+      url: MSTAR_SHARE_URL,
+    });
+    if (outcome === 'copied') {
+      setToast(lang === 'sw' ? 'Link imenakiliwa' : 'Link copied');
+    }
+  }, [lang]);
+
+  const handleShareRoom = useCallback(async () => {
+    const slug = getRoomSlug(activeMoodId, activeMovieId);
+    const url = buildRoomInviteUrl(window.location.origin, slug);
+    const outcome = await shareOrCopyLink({
+      title: `Mstar · ${activeMood.roomTitle[lang]}`,
+      text:
+        lang === 'sw'
+          ? `Ingia chumba cha ${activeMood.roomTitle[lang]} kwenye Mstar.`
+          : `Join ${activeMood.roomTitle[lang]} on Mstar.`,
+      url,
+    });
+    if (outcome === 'copied') {
+      setToast(lang === 'sw' ? 'Link ya chumba imenakiliwa' : 'Room link copied');
+    }
+  }, [activeMood, activeMoodId, activeMovieId, lang]);
+
+  const handleOpenMoodRoom = (moodId: MoodId, overrideMovieId?: string) => {
     const moodDef = MOODS.find((m) => m.id === moodId) ?? MOODS[0];
+    const targetMovieId = overrideMovieId ?? moodDef.defaultMovieId;
     const roomId = `mood-${moodId}`;
     setActiveMoodId(moodId);
     setActiveRoomId(roomId);
     setIsPrivateRoom(false);
     setPrivateRoomName(undefined);
     setPrivateRoomCode(undefined);
-    setActiveMovieId(moodDef.defaultMovieId);
+    setActiveMovieId(targetMovieId);
     setTranslationErrors({});
     setRoomMessages(SEED_MESSAGES[moodId]);
     setRoomMembers(
@@ -428,7 +533,29 @@ export default function App() {
         preferredLang: lang,
       },
     });
+    const movieDef = MOVIES.find((m) => m.id === targetMovieId);
+    if (movieDef) {
+      const saved = writeContinueWatching({
+        title: movieDef.title[lang],
+        movieId: movieDef.id,
+        roomMoodId: moodId,
+        positionSec:
+          continueWatching?.movieId === movieDef.id ? continueWatching.positionSec : 0,
+        durationSec: movieDef.durationSec,
+        isLocalFile: false,
+        updatedAt: Date.now(),
+      });
+      if (saved) setContinueWatching(saved);
+    }
+    trackEvent('room_opened', {
+      room: getRoomSlug(moodId, targetMovieId),
+      isPrivate: false,
+    });
     setScreen('room');
+  };
+
+  const handleContinueWatching = (entry: ContinueWatchingEntry) => {
+    handleOpenMoodRoom(entry.roomMoodId, entry.movieId);
   };
 
   const handleCreatePrivateRoom = async (payload: {
@@ -546,11 +673,17 @@ export default function App() {
   const handleChangeMovie = (movieId: string) => {
     const target = MOVIES.find((m) => m.id === movieId);
     if (!target) return;
-    if (target.premiumOnly && !isPremium) {
-      setScreen('premium');
-      return;
-    }
     setActiveMovieId(movieId);
+    const saved = writeContinueWatching({
+      title: target.title[lang],
+      movieId: target.id,
+      roomMoodId: activeMoodId,
+      positionSec: 0,
+      durationSec: target.durationSec,
+      isLocalFile: false,
+      updatedAt: Date.now(),
+    });
+    if (saved) setContinueWatching(saved);
     sendWs({
       type: 'room:change_movie',
       roomId: activeRoomId,
@@ -662,7 +795,7 @@ export default function App() {
             <MstarLogo size="sm" />
           </button>
 
-          {/* Desktop concise text navigation */}
+          {/* Desktop concise text navigation (Premium hidden until payments are ready) */}
           <nav
             aria-label="Primary"
             className="hidden md:flex items-center gap-7 text-sm font-medium"
@@ -685,21 +818,10 @@ export default function App() {
             >
               {copy.navRoom}
             </button>
-            <button
-              type="button"
-              onClick={() => setScreen('premium')}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                screen === 'premium' ? 'text-[#F2C15A]' : 'text-[#C4CEE0] hover:text-[#F4F1EA]'
-              }`}
-            >
-              <span>{copy.navPremium}</span>
-              {isPremium && <GoldStarBadge title={copy.perkBadgeTitle} />}
-            </button>
           </nav>
 
-          {/* PWA Install & Language Toggle Controls */}
+          {/* Language Toggle Control */}
           <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton lang={lang} />
             <button
               type="button"
               onClick={handleToggleLanguage}
@@ -719,11 +841,13 @@ export default function App() {
           <HomeScreen
             lang={lang}
             displayName={displayName}
-            isPremium={isPremium}
+            continueWatching={continueWatching}
             onSaveName={handleSaveName}
             onOpenMoodRoom={handleOpenMoodRoom}
-            onOpenPrivateModal={() => setPrivateModalOpen(true)}
-            onOpenPremium={() => setScreen('premium')}
+            onContinueWatching={handleContinueWatching}
+            onShareApp={() => {
+              void handleShareApp();
+            }}
           />
         )}
 
@@ -752,8 +876,12 @@ export default function App() {
             onSendMessage={handleSendMessage}
             onBack={() => setScreen('home')}
             onOpenMoviePicker={() => setMoviePickerOpen(true)}
-            onOpenPremium={() => setScreen('premium')}
+            onOpenPremium={() => setScreen('home')}
             onSelectMovieQuick={handleChangeMovie}
+            onShareRoom={() => {
+              void handleShareRoom();
+            }}
+            onWatchProgress={handleWatchProgress}
             isOwner={isOwner}
             onExitOwner={handleExitOwner}
           />
@@ -779,10 +907,10 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom Navigation Bar (58px -> combined with 52px header = 13.0% of 844px) */}
+      {/* Mobile Fixed Bottom Navigation Bar (Premium hidden until payments are ready) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] pb-safe bg-[#0B1221]/92 backdrop-blur-md border-t border-white/10 grid grid-cols-3 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-[58px] pb-safe bg-[#0B1221]/92 backdrop-blur-md border-t border-white/10 grid grid-cols-2 items-center"
       >
         <button
           type="button"
@@ -804,21 +932,6 @@ export default function App() {
         >
           <MessageCircle className="w-5 h-5" strokeWidth={screen === 'room' ? 2.2 : 1.7} />
           <span className="text-[10px] font-medium whitespace-nowrap">{copy.navRoom}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setScreen('premium')}
-          className={`flex flex-col items-center justify-center h-full gap-0.5 cursor-pointer transition-colors ${
-            screen === 'premium' ? 'text-[#F2C15A]' : 'text-[#9AA8C4]'
-          }`}
-        >
-          <Star
-            className="w-5 h-5"
-            strokeWidth={screen === 'premium' ? 2.2 : 1.7}
-            fill={screen === 'premium' || isPremium ? '#F2C15A' : 'none'}
-          />
-          <span className="text-[10px] font-medium whitespace-nowrap">{copy.navPremium}</span>
         </button>
       </nav>
 
@@ -917,6 +1030,15 @@ export default function App() {
           </div>,
           document.body,
         )}
+      {/* First-visit username prompt ("Jina lako") */}
+      <UsernameModal
+        open={!hasSavedName}
+        lang={lang}
+        onSave={handleSaveName}
+      />
+
+      {/* Vercel Analytics */}
+      <Analytics />
     </div>
   );
 }

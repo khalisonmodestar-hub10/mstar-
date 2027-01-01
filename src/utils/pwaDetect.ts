@@ -1,4 +1,4 @@
-export type PWAInstallMode = 'hidden' | 'prompt' | 'ios-guide';
+export type PWAInstallMode = 'hidden' | 'prompt' | 'ios-guide' | 'fallback-guide';
 
 export function isStandaloneDisplayMode(
   matchMediaStandalone: boolean,
@@ -32,5 +32,5 @@ export function getInstallActionMode({
   if (isInstalled) return 'hidden';
   if (hasDeferredPrompt) return 'prompt';
   if (isIOS) return 'ios-guide';
-  return 'hidden';
+  return 'fallback-guide';
 }

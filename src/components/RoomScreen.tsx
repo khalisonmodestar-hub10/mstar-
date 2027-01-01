@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Languages, Lock, RefreshCw, ScrollText, Send, Users } from 'lucide-react';
+import { ArrowLeft, Languages, RefreshCw, ScrollText, Send, Share2, Users } from 'lucide-react';
 import { MOVIES, UI_COPY } from '../shared/mstarData.ts';
 import {
   getMessageDisplayText,
@@ -21,7 +21,7 @@ import {
   type RoomLogEntry,
 } from '../utils/roomLogger.ts';
 import { GoldStarBadge, GoldStarIcon } from './MstarLogo.tsx';
-import { MoviePlayer } from './MoviePlayer.tsx';
+import { MoviePlayer, type WatchProgressPayload } from './MoviePlayer.tsx';
 import { RoomLogPanel } from './RoomLogPanel.tsx';
 
 interface RoomScreenProps {
@@ -48,6 +48,8 @@ interface RoomScreenProps {
   onOpenMoviePicker: () => void;
   onOpenPremium: () => void;
   onSelectMovieQuick: (movieId: string) => void;
+  onShareRoom?: () => void;
+  onWatchProgress?: (payload: WatchProgressPayload) => void;
   isOwner?: boolean;
   onExitOwner?: () => void;
 }
@@ -79,8 +81,9 @@ export function RoomScreen({
   onSendMessage,
   onBack,
   onOpenMoviePicker,
-  onOpenPremium,
   onSelectMovieQuick,
+  onShareRoom,
+  onWatchProgress,
   isOwner = false,
   onExitOwner,
 }: RoomScreenProps) {
@@ -403,25 +406,43 @@ export function RoomScreen({
             </div>
           </div>
 
-          {isOwner && (
-            <button
-              type="button"
-              onClick={() => setLogOpen(true)}
-              data-testid="room-log-button"
-              aria-label={LOG_BUTTON_LABEL[lang]}
-              className={`rounded-xl bg-[#141F36] hover:bg-[#1A2742] border border-white/12 text-[#F2C15A] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
-                isKeyboardOpen ? 'min-h-[34px] px-2.5 lg:min-h-[40px] lg:px-3' : 'min-h-[36px] px-2.5 lg:min-h-[40px] lg:px-3'
-              }`}
-            >
-              <ScrollText className="w-3.5 h-3.5" />
-              <span>{LOG_BUTTON_LABEL[lang]}</span>
-              {logEntries.length > 0 && (
-                <span className="text-[10px] font-mono tabular-nums text-[#C4CEE0]">
-                  {logEntries.length}
-                </span>
-              )}
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onShareRoom && (
+              <button
+                type="button"
+                onClick={onShareRoom}
+                data-testid="room-share-button"
+                aria-label={lang === 'sw' ? 'Shiriki chumba' : 'Share room'}
+                title={lang === 'sw' ? 'Shiriki chumba' : 'Share room'}
+                className={`rounded-xl bg-[#141F36] hover:bg-[#1A2742] border border-white/12 text-[#F4F1EA] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
+                  isKeyboardOpen ? 'min-h-[34px] px-2.5 lg:min-h-[40px] lg:px-3' : 'min-h-[36px] px-2.5 lg:min-h-[40px] lg:px-3'
+                }`}
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#F2C15A]" />
+                <span className="hidden sm:inline">{lang === 'sw' ? 'Shiriki' : 'Share'}</span>
+              </button>
+            )}
+
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setLogOpen(true)}
+                data-testid="room-log-button"
+                aria-label={LOG_BUTTON_LABEL[lang]}
+                className={`rounded-xl bg-[#141F36] hover:bg-[#1A2742] border border-white/12 text-[#F2C15A] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
+                  isKeyboardOpen ? 'min-h-[34px] px-2.5 lg:min-h-[40px] lg:px-3' : 'min-h-[36px] px-2.5 lg:min-h-[40px] lg:px-3'
+                }`}
+              >
+                <ScrollText className="w-3.5 h-3.5" />
+                <span>{LOG_BUTTON_LABEL[lang]}</span>
+                {logEntries.length > 0 && (
+                  <span className="text-[10px] font-mono tabular-nums text-[#C4CEE0]">
+                    {logEntries.length}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {!isOnline && onRetryNetwork && (
@@ -461,6 +482,7 @@ export function RoomScreen({
                 onOpenPicker={onOpenMoviePicker}
                 compact={isMobileLayout && isKeyboardOpen}
                 onLog={isOwner ? appendLog : undefined}
+                onWatchProgress={onWatchProgress}
               />
             </div>
 
@@ -504,7 +526,7 @@ export function RoomScreen({
                       )}
                     </div>
                     <span className="mt-1 text-[11px] lg:text-xs font-medium text-[#F4F1EA] truncate w-full">
-                      {member.isSelf ? copy.youLabel : member.name}
+                      {member.name}
                     </span>
                     <span className="text-[11px] text-[#9AA8C4] truncate w-full hidden lg:block">
                       {member.city}
@@ -514,25 +536,18 @@ export function RoomScreen({
               </div>
             </section>
 
-            {/* Film switcher row on larger screens */}
+            {/* Film switcher row on larger screens (all films accessible while payments are hidden) */}
             <section
               aria-label={copy.moviePickerTitle}
               className="hidden lg:grid grid-cols-4 gap-2.5"
             >
               {MOVIES.map((m) => {
                 const active = m.id === movie.id;
-                const locked = m.premiumOnly && !isPremium;
                 return (
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => {
-                      if (locked) {
-                        onOpenPremium();
-                      } else {
-                        onSelectMovieQuick(m.id);
-                      }
-                    }}
+                    onClick={() => onSelectMovieQuick(m.id)}
                     className={`group relative overflow-hidden rounded-xl border text-left transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#F2C15A] ${
                       active
                         ? 'border-[#F2C15A] bg-[#1A2742]'
@@ -544,62 +559,22 @@ export function RoomScreen({
                         src={m.imageUrl}
                         alt={m.title[lang]}
                         referrerPolicy="no-referrer"
-                        className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 ${
-                          locked ? 'opacity-55' : ''
-                        }`}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#0B1221]/85 via-transparent to-transparent" />
-                      {locked && (
-                        <Lock className="absolute top-2 right-2 w-3.5 h-3.5 text-[#F2C15A]" />
-                      )}
                     </div>
                     <div className="p-2">
                       <span className="block text-xs font-medium text-[#F4F1EA] truncate">
                         {m.title[lang]}
                       </span>
                       <span className="block text-[11px] text-[#9AA8C4] truncate">
-                        {locked
-                          ? copy.movieLockedLabel
-                          : active
-                            ? copy.movieNowPlaying
-                            : m.premiumOnly && isPremium
-                              ? copy.movieUnlocked
-                              : copy.movieIncluded}
+                        {active ? copy.movieNowPlaying : copy.movieIncluded}
                       </span>
                     </div>
                   </button>
                 );
               })}
             </section>
-
-            {/* Gentle Sponsor Banner (removed when user has Mstar Premium; hidden on mobile when keyboard is open) */}
-            {!isPremium && (
-              <aside
-                aria-label={copy.adTitle}
-                data-testid="room-ad-banner"
-                className={`rounded-2xl bg-[#101A30] border border-[#F2C15A]/20 shrink-0 ${
-                  isKeyboardOpen
-                    ? 'hidden lg:flex lg:flex-row lg:items-center lg:justify-between lg:gap-3 lg:px-4 lg:py-3.5'
-                    : 'px-3 py-2 lg:px-4 lg:py-3.5 flex items-center justify-between gap-2.5'
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="text-[11px] lg:text-xs font-medium text-[#F2C15A] truncate">
-                    {copy.adTitle}
-                  </p>
-                  <p className="hidden lg:block text-sm text-[#C4CEE0] mt-0.5 leading-snug">
-                    {copy.adBody}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenPremium}
-                  className="min-h-[32px] lg:min-h-[40px] px-3 lg:px-4 rounded-xl bg-[#F2C15A]/15 hover:bg-[#F2C15A]/25 text-[11px] lg:text-xs font-semibold text-[#F2C15A] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                >
-                  {copy.adCta}
-                </button>
-              </aside>
-            )}
           </div>
 
           {/* Right column: Live Chat + Auto-translation toggle */}
@@ -716,7 +691,7 @@ export function RoomScreen({
                       >
                         <div className="flex items-center gap-1.5 mb-0.5 lg:mb-1 text-[11px] lg:text-xs text-[#9AA8C4]">
                           <span className="font-medium text-[#E5E2DA]">
-                            {isSelf ? copy.youLabel : msg.senderName}
+                            {isSelf ? `${msg.senderName} (${copy.youLabel})` : msg.senderName}
                           </span>
                           {msg.senderIsPremium && (
                             <GoldStarBadge title={copy.perkBadgeTitle} />

@@ -1,55 +1,52 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, PlusSquare, Share, X } from 'lucide-react';
+import { Download, MoreVertical, PlusSquare, Share, X } from 'lucide-react';
 import type { Language } from '../shared/types.ts';
 import { usePWAInstall } from '../hooks/usePWAInstall.ts';
 
 interface PWAInstallButtonProps {
   lang: Language;
+  className?: string;
 }
 
 const INSTALL_COPY = {
   sw: {
-    labelFull: 'Sakinisha App',
-    labelShort: 'Sakinisha',
-    iosTitle: 'Sakinisha Mstar kwenye iPhone',
-    iosStep1Prefix: 'Bonyeza kitufe cha',
-    iosStep1Strong: 'Share',
-    iosStep1Suffix: 'chini ya Safari.',
-    iosStep2Prefix: 'Chagua',
-    iosStep2Strong: 'Add to Home Screen',
-    iosStep2Suffix: 'kisha bonyeza Add.',
+    label: 'Install Mstar',
+    iosTitle: 'Sakinisha Mstar (iPhone)',
+    iosStep1: 'Bonyeza Share chini ya Safari.',
+    iosStep2: 'Chagua Add to Home Screen.',
+    androidTitle: 'Sakinisha Mstar',
+    androidStep1: 'Bonyeza menyu (⋮) kwenye kivinjari chako.',
+    androidStep2: 'Chagua "Install app" au "Add to Home screen".',
     close: 'Funga',
   },
   en: {
-    labelFull: 'Install App',
-    labelShort: 'Install',
-    iosTitle: 'Install Mstar on iPhone',
-    iosStep1Prefix: 'Tap',
-    iosStep1Strong: 'Share',
-    iosStep1Suffix: 'in the Safari toolbar.',
-    iosStep2Prefix: 'Tap',
-    iosStep2Strong: 'Add to Home Screen',
-    iosStep2Suffix: 'to add Mstar.',
+    label: 'Install Mstar',
+    iosTitle: 'Install Mstar (iPhone)',
+    iosStep1: 'Tap Share in Safari.',
+    iosStep2: 'Choose Add to Home Screen.',
+    androidTitle: 'Install Mstar',
+    androidStep1: 'Tap the browser menu (⋮).',
+    androidStep2: 'Choose "Install app" or "Add to Home screen".',
     close: 'Close',
   },
 } as const;
 
-export function PWAInstallButton({ lang }: PWAInstallButtonProps) {
+export function PWAInstallButton({ lang, className = '' }: PWAInstallButtonProps) {
   const { mode, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const copy = INSTALL_COPY[lang];
 
   useEffect(() => {
-    if (!showIOSGuide) return;
+    if (!showGuide) return;
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setShowIOSGuide(false);
+        setShowGuide(false);
       }
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [showIOSGuide]);
+  }, [showGuide]);
 
   if (mode === 'hidden') {
     return null;
@@ -58,36 +55,37 @@ export function PWAInstallButton({ lang }: PWAInstallButtonProps) {
   const handleClick = () => {
     if (mode === 'prompt') {
       void install();
-    } else if (mode === 'ios-guide') {
-      setShowIOSGuide(true);
+    } else {
+      setShowGuide(true);
     }
   };
+
+  const isIOSGuide = mode === 'ios-guide';
 
   return (
     <>
       <button
         type="button"
         onClick={handleClick}
-        aria-label={copy.labelFull}
+        aria-label={copy.label}
         data-testid="pwa-install-button"
         data-install-mode={mode}
-        className="min-h-[38px] px-2.5 sm:px-3.5 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4F1EA]"
+        className={`min-h-[42px] px-4 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F4F1EA] ${className}`}
       >
-        <Download className="w-3.5 h-3.5 shrink-0" strokeWidth={2.4} />
-        <span className="sm:hidden">{copy.labelShort}</span>
-        <span className="hidden sm:inline">{copy.labelFull}</span>
+        <Download className="w-4 h-4 shrink-0" strokeWidth={2.3} />
+        <span>{copy.label}</span>
       </button>
 
-      {showIOSGuide &&
+      {showGuide &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#060A14]/80 backdrop-blur-sm"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="mstar-ios-install-title"
-            data-testid="ios-install-guide"
-            onClick={() => setShowIOSGuide(false)}
+            aria-labelledby="mstar-install-guide-title"
+            data-testid="install-guide-dialog"
+            onClick={() => setShowGuide(false)}
           >
             <div
               className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-[#141F36] border border-white/12 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
@@ -95,14 +93,14 @@ export function PWAInstallButton({ lang }: PWAInstallButtonProps) {
             >
               <div className="flex items-start justify-between gap-3 mb-4">
                 <h2
-                  id="mstar-ios-install-title"
+                  id="mstar-install-guide-title"
                   className="font-display text-lg font-semibold text-[#F4F1EA] leading-snug"
                 >
-                  {copy.iosTitle}
+                  {isIOSGuide ? copy.iosTitle : copy.androidTitle}
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setShowIOSGuide(false)}
+                  onClick={() => setShowGuide(false)}
                   aria-label={copy.close}
                   className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 text-[#F4F1EA] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >
@@ -113,12 +111,14 @@ export function PWAInstallButton({ lang }: PWAInstallButtonProps) {
               <ol className="space-y-3 text-sm text-[#E5E2DA]">
                 <li className="flex items-center gap-3 rounded-2xl bg-[#0B1221]/85 border border-white/8 p-3">
                   <span className="w-9 h-9 rounded-xl bg-[#F2C15A]/15 text-[#F2C15A] flex items-center justify-center shrink-0">
-                    <Share className="w-4 h-4" />
+                    {isIOSGuide ? (
+                      <Share className="w-4 h-4" />
+                    ) : (
+                      <MoreVertical className="w-4 h-4" />
+                    )}
                   </span>
                   <span className="leading-snug">
-                    1. {copy.iosStep1Prefix}{' '}
-                    <strong className="font-semibold text-[#F4F1EA]">{copy.iosStep1Strong}</strong>{' '}
-                    {copy.iosStep1Suffix}
+                    1. {isIOSGuide ? copy.iosStep1 : copy.androidStep1}
                   </span>
                 </li>
                 <li className="flex items-center gap-3 rounded-2xl bg-[#0B1221]/85 border border-white/8 p-3">
@@ -126,16 +126,14 @@ export function PWAInstallButton({ lang }: PWAInstallButtonProps) {
                     <PlusSquare className="w-4 h-4" />
                   </span>
                   <span className="leading-snug">
-                    2. {copy.iosStep2Prefix}{' '}
-                    <strong className="font-semibold text-[#F4F1EA]">{copy.iosStep2Strong}</strong>{' '}
-                    {copy.iosStep2Suffix}
+                    2. {isIOSGuide ? copy.iosStep2 : copy.androidStep2}
                   </span>
                 </li>
               </ol>
 
               <button
                 type="button"
-                onClick={() => setShowIOSGuide(false)}
+                onClick={() => setShowGuide(false)}
                 className="mt-4 w-full min-h-[44px] rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-sm font-semibold cursor-pointer transition-colors"
               >
                 {copy.close}
