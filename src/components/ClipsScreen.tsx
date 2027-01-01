@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -7,6 +7,8 @@ import {
   Send,
   Share2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { formatShortClock } from '../shared/mstarLogic.ts';
@@ -15,8 +17,10 @@ import {
   addClipComment,
   deriveClipTitle,
   readClips,
+  readClipsSoundPref,
   toggleClipLike,
   writeClips,
+  writeClipsSoundPref,
   type ClipMetadata,
 } from '../utils/clipsStorage.ts';
 import { MSTAR_SHARE_URL, shareOrCopyLink } from '../utils/share.ts';
@@ -42,6 +46,9 @@ const COPY = {
     close: 'Funga',
     prev: 'Juu',
     next: 'Chini',
+    soundOn: 'Washa sauti',
+    soundOff: 'Zima sauti',
+    tapForSound: 'Gusa kwa sauti',
   },
   en: {
     title: 'Clips',
@@ -57,6 +64,9 @@ const COPY = {
     close: 'Close',
     prev: 'Previous',
     next: 'Next',
+    soundOn: 'Turn sound on',
+    soundOff: 'Turn sound off',
+    tapForSound: 'Tap for sound',
   },
 } as const;
 
@@ -68,8 +78,16 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
   const [commentDraft, setCommentDraft] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
+  // Persisted sound preference (defaults to ON) + session gesture unlock flag for autoplay policy
+  const [soundPrefOn, setSoundPrefOn] = useState<boolean>(() => readClipsSoundPref());
+  const [userUnlockedAudio, setUserUnlockedAudio] = useState(false);
+
   const feedRef = useRef<HTMLDivElement | null>(null);
+  const slideRefs = useRef<Record<string, HTMLElement | null>>({});
+  const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const objectUrlsRef = useRef<string[]>([]);
+
+  const isSoundActive = soundPrefOn && userUnlockedAudio;
 
   useEffect(() => {
     return () => {
@@ -79,6 +97,103 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
       objectUrlsRef.current = [];
     };
   }, []);
+
+  // Track which clip slide is currently visible using IntersectionObserver
+  useEffect(() => {
+    const root = feedRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            const clipId = (entry.target as HTMLElement).dataset.clipId;
+            if (!clipId) continue;
+            const idx = clips.findIndex((c) => c.id === clipId);
+            if (idx >= 0) setActiveIndex(idx);
+          }
+        }
+      },
+      { root, threshold: [0.6] },
+    );
+
+    for (const clip of clips) {
+      const el = slideRefs.current[clip.id];
+      if (el) observer.observe(el);
+    }
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [clips]);
+
+  // Ensure ONLY the visible clip plays and carries sound; pause and mute all off-screen clips
+  const applyAudioAndPlayback = useCallback(
+    (targetIndex: number, soundEnabled: boolean) => {
+      clips.forEach((clip, idx) => {
+        const video = videoRefs.current[clip.id];
+        if (!video) return;
+
+        if (idx === targetIndex) {
+          video.muted = !soundEnabled;
+          video.volume = 1;
+          void video.play().catch((err: unknown) => {
+            // Only fall back to muted autoplay if browser blocked unmuted play via autoplay policy
+            const errName = err instanceof Error ? err.name : '';
+            if (soundEnabled && errName === 'NotAllowedError') {
+              video.muted = true;
+              void video.play().catch(() => {});
+            }
+          });
+        } else {
+          video.muted = true;
+          video.pause();
+        }
+      });
+    },
+    [clips],
+  );
+
+  useEffect(() => {
+    applyAudioAndPlayback(activeIndex, isSoundActive);
+  }, [activeIndex, isSoundActive, sessionUrls, applyAudioAndPlayback]);
+
+  // Unmute on first user tap anywhere on the visible clip (unless user explicitly saved sound OFF)
+  const handleClipSurfaceTap = (clipId: string) => {
+    if (!userUnlockedAudio) {
+      setUserUnlockedAudio(true);
+      if (soundPrefOn) {
+        const video = videoRefs.current[clipId];
+        if (video) {
+          video.muted = false;
+          video.volume = 1;
+          void video.play().catch(() => {});
+        }
+      }
+    }
+  };
+
+  const handleToggleSound = (clipId: string, event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const nextSoundOn = !isSoundActive;
+    setSoundPrefOn(nextSoundOn);
+    writeClipsSoundPref(nextSoundOn);
+
+    if (nextSoundOn) {
+      setUserUnlockedAudio(true);
+    }
+
+    const video = videoRefs.current[clipId];
+    if (video) {
+      if (nextSoundOn) {
+        video.muted = false;
+        video.volume = 1;
+        void video.play().catch(() => {});
+      } else {
+        video.muted = true;
+      }
+    }
+  };
 
   const handleClipFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
@@ -115,7 +230,8 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
     });
   };
 
-  const handleToggleLike = (clipId: string) => {
+  const handleToggleLike = (clipId: string, event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
     setClips((prev) => {
       const next = toggleClipLike(prev, clipId);
       writeClips(next);
@@ -142,7 +258,11 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
     setCommentDraft('');
   };
 
-  const handleShareClip = async (clip: ClipMetadata) => {
+  const handleShareClip = async (
+    clip: ClipMetadata,
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
     const outcome = await shareOrCopyLink({
       title: `Mstar · ${clip.title}`,
       text: `${clip.title} — Mstar Clips`,
@@ -236,26 +356,47 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
         data-testid="clips-feed"
         className="h-full w-full overflow-y-auto snap-y snap-mandatory mstar-scroll"
       >
-        {clips.map((clip) => {
+        {clips.map((clip, idx) => {
           const videoUrl = sessionUrls[clip.id];
+          const isVisible = idx === activeIndex;
           return (
             <article
               key={clip.id}
+              ref={(el) => {
+                slideRefs.current[clip.id] = el;
+              }}
+              data-clip-id={clip.id}
               data-testid="clip-slide"
+              onClick={() => handleClipSurfaceTap(clip.id)}
               className="relative h-full w-full snap-start snap-always flex items-center justify-center bg-[#060A14]"
             >
               <div className="relative h-full w-full max-w-md mx-auto overflow-hidden bg-[#0B1221]">
                 {videoUrl ? (
-                  <video
-                    src={videoUrl}
-                    controls
-                    playsInline
-                    loop
-                    autoPlay
-                    muted
-                    className="h-full w-full object-cover bg-[#060A14]"
-                    data-testid="clip-video-element"
-                  />
+                  <>
+                    <video
+                      ref={(el) => {
+                        videoRefs.current[clip.id] = el;
+                        if (el) {
+                          el.volume = 1;
+                          el.muted = !(isVisible && isSoundActive);
+                        }
+                      }}
+                      src={videoUrl}
+                      controls
+                      playsInline
+                      loop
+                      autoPlay={isVisible}
+                      muted={!(isVisible && isSoundActive)}
+                      className="h-full w-full object-cover bg-[#060A14]"
+                      data-testid="clip-video-element"
+                    />
+                    {isVisible && !isSoundActive && soundPrefOn && (
+                      <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-[#0B1221]/80 border border-[#F2C15A]/40 text-xs font-medium text-[#F4F1EA] flex items-center gap-1.5 shadow-lg whitespace-nowrap">
+                        <VolumeX className="w-3.5 h-3.5 text-[#F2C15A]" />
+                        <span>{copy.tapForSound}</span>
+                      </div>
+                    )}
+                  </>
                 ) : clip.posterUrl ? (
                   <img
                     src={clip.posterUrl}
@@ -281,8 +422,12 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
 
                 <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#060A14]/92 via-[#060A14]/45 to-transparent pointer-events-none" />
 
-                {/* Clip title & author */}
-                <div className="absolute bottom-5 left-4 right-20 z-10">
+                {/* Clip title & author (raised above native video controls bar when video is playing) */}
+                <div
+                  className={`absolute left-4 right-20 z-10 pointer-events-none ${
+                    videoUrl ? 'bottom-16' : 'bottom-5'
+                  }`}
+                >
                   <p className="text-xs font-medium text-[#F2C15A]">@{clip.author}</p>
                   <h2 className="font-display text-lg font-semibold text-[#F4F1EA] leading-snug">
                     {clip.title}
@@ -290,10 +435,37 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
                 </div>
 
                 {/* Right-side Reels action rail */}
-                <div className="absolute right-3 bottom-6 z-10 flex flex-col items-center gap-4">
+                <div
+                  className={`absolute right-3 z-10 flex flex-col items-center gap-4 ${
+                    videoUrl ? 'bottom-16' : 'bottom-6'
+                  }`}
+                >
                   <button
                     type="button"
-                    onClick={() => handleToggleLike(clip.id)}
+                    onClick={(event) => handleToggleSound(clip.id, event)}
+                    aria-label={isSoundActive ? copy.soundOff : copy.soundOn}
+                    aria-pressed={isSoundActive}
+                    data-testid={`clip-sound-toggle-${clip.id}`}
+                    className="flex flex-col items-center gap-1 text-[#F4F1EA] cursor-pointer"
+                  >
+                    <span
+                      className={`w-11 h-11 rounded-full border flex items-center justify-center transition-colors ${
+                        isSoundActive
+                          ? 'bg-[#F2C15A]/20 border-[#F2C15A]/60 text-[#F2C15A]'
+                          : 'bg-[#0B1221]/75 border-white/12 text-[#F4F1EA]'
+                      }`}
+                    >
+                      {isSoundActive ? (
+                        <Volume2 className="w-5 h-5" />
+                      ) : (
+                        <VolumeX className="w-5 h-5" />
+                      )}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(event) => handleToggleLike(clip.id, event)}
                     aria-label={copy.like}
                     aria-pressed={clip.likedByMe}
                     data-testid={`clip-like-${clip.id}`}
@@ -310,7 +482,10 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
 
                   <button
                     type="button"
-                    onClick={() => setActiveCommentClipId(clip.id)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setActiveCommentClipId(clip.id);
+                    }}
                     aria-label={copy.comments}
                     data-testid={`clip-comment-${clip.id}`}
                     className="flex flex-col items-center gap-1 text-[#F4F1EA] cursor-pointer"
@@ -325,8 +500,8 @@ export function ClipsScreen({ lang, displayName, onToast }: ClipsScreenProps) {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      void handleShareClip(clip);
+                    onClick={(event) => {
+                      void handleShareClip(clip, event);
                     }}
                     aria-label={copy.share}
                     className="flex flex-col items-center gap-1 text-[#F4F1EA] cursor-pointer"

@@ -5,6 +5,7 @@ import {
   DoorOpen,
   Film,
   Globe,
+  KeyRound,
   Lock,
   LogOut,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
 import type { Language } from '../shared/types.ts';
 import { statsService, type AdminStats } from '../services/statsService.ts';
 import { formatResumeTime } from '../utils/continueWatching.ts';
+import { changeOwnerPin } from '../utils/ownerMode.ts';
 
 interface AdminDashboardScreenProps {
   lang: Language;
@@ -45,6 +47,36 @@ export function AdminDashboardScreen({
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [pinSuccess, setPinSuccess] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+
+  const handleChangePinSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPinError('');
+    setPinSuccess('');
+    setSavingPin(true);
+    try {
+      const result = await changeOwnerPin({
+        currentPin,
+        newPin,
+        confirmPin,
+      });
+      if (!result.ok) {
+        setPinError(result.error);
+        return;
+      }
+      setCurrentPin('');
+      setNewPin('');
+      setConfirmPin('');
+      setPinSuccess('PIN imebadilishwa');
+    } finally {
+      setSavingPin(false);
+    }
+  };
 
   const loadStats = useCallback(async () => {
     setLoading(true);
@@ -446,6 +478,103 @@ export function AdminDashboardScreen({
           ) : (
             <p className="text-xs text-[#9AA8C4] py-2">{labels.roomsEmpty}</p>
           )}
+        </section>
+
+        {/* Badili PIN */}
+        <section
+          data-testid="admin-section-change-pin"
+          className="rounded-2xl bg-[#141F36] border border-white/8 p-4 flex flex-col gap-3"
+        >
+          <h2 className="text-sm font-semibold text-[#F4F1EA] flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-[#F2C15A]" />
+            <span>Badili PIN</span>
+          </h2>
+
+          <form onSubmit={(e) => void handleChangePinSubmit(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="admin-current-pin" className="text-xs text-[#9AA8C4]">
+                PIN ya sasa
+              </label>
+              <input
+                id="admin-current-pin"
+                data-testid="pin-current-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                value={currentPin}
+                onChange={(e) => {
+                  setCurrentPin(e.target.value);
+                  if (pinError) setPinError('');
+                  if (pinSuccess) setPinSuccess('');
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-[#0B1221] border border-white/12 focus:border-[#F2C15A] text-sm text-[#F4F1EA] tracking-widest focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="admin-new-pin" className="text-xs text-[#9AA8C4]">
+                PIN mpya
+              </label>
+              <input
+                id="admin-new-pin"
+                data-testid="pin-new-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="new-password"
+                value={newPin}
+                onChange={(e) => {
+                  setNewPin(e.target.value);
+                  if (pinError) setPinError('');
+                  if (pinSuccess) setPinSuccess('');
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-[#0B1221] border border-white/12 focus:border-[#F2C15A] text-sm text-[#F4F1EA] tracking-widest focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="admin-confirm-pin" className="text-xs text-[#9AA8C4]">
+                Thibitisha PIN mpya
+              </label>
+              <input
+                id="admin-confirm-pin"
+                data-testid="pin-confirm-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="new-password"
+                value={confirmPin}
+                onChange={(e) => {
+                  setConfirmPin(e.target.value);
+                  if (pinError) setPinError('');
+                  if (pinSuccess) setPinSuccess('');
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-[#0B1221] border border-white/12 focus:border-[#F2C15A] text-sm text-[#F4F1EA] tracking-widest focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="min-h-[20px]">
+                {pinError && (
+                  <p data-testid="change-pin-error" role="alert" className="text-xs font-medium text-[#F7B267]">
+                    {pinError}
+                  </p>
+                )}
+                {pinSuccess && (
+                  <p data-testid="change-pin-success" role="status" className="text-xs font-medium text-[#F2C15A]">
+                    {pinSuccess}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingPin}
+                data-testid="pin-save-button"
+                className="min-h-[40px] px-4 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] disabled:opacity-60 text-xs font-semibold text-[#0B1221] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                Hifadhi PIN
+              </button>
+            </div>
+          </form>
         </section>
       </div>
     </div>

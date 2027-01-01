@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CLIPS_SOUND_STORAGE_KEY,
   CLIPS_STORAGE_KEY,
   STARTER_CLIPS,
   addClipComment,
   deriveClipTitle,
   readClips,
+  readClipsSoundPref,
   toggleClipLike,
   writeClips,
+  writeClipsSoundPref,
   type StorageLike,
 } from './clipsStorage';
 
@@ -48,4 +51,15 @@ test('deriveClipTitle, toggleClipLike, addClipComment, and writeClips work clean
   const reloaded = readClips(store);
   assert.equal(reloaded[0].likedByMe, true);
   assert.equal(reloaded[0].comments[reloaded[0].comments.length - 1].text, 'Kali sana!');
+});
+
+test('readClipsSoundPref and writeClipsSoundPref persist sound on/off choice', () => {
+  const store = createMemoryStorage();
+  assert.equal(readClipsSoundPref(store), true);
+  writeClipsSoundPref(false, store);
+  assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), 'off');
+  assert.equal(readClipsSoundPref(store), false);
+  writeClipsSoundPref(true, store);
+  assert.equal(store.getItem(CLIPS_SOUND_STORAGE_KEY), 'on');
+  assert.equal(readClipsSoundPref(store), true);
 });

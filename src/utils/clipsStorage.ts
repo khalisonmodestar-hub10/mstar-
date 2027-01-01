@@ -1,4 +1,5 @@
 export const CLIPS_STORAGE_KEY = 'mstar_clips';
+export const CLIPS_SOUND_STORAGE_KEY = 'mstar_clips_sound';
 
 export interface ClipComment {
   id: string;
@@ -138,4 +139,28 @@ export function addClipComment(
   return clips.map((clip) =>
     clip.id === clipId ? { ...clip, comments: [...clip.comments, comment] } : clip,
   );
+}
+
+/**
+ * Returns saved Clips sound preference. Defaults to true (sound on after first tap)
+ * unless the user explicitly turned sound off.
+ */
+export function readClipsSoundPref(storage?: StorageLike | null): boolean {
+  const store = getSafeStorage(storage);
+  if (!store) return true;
+  try {
+    return store.getItem(CLIPS_SOUND_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export function writeClipsSoundPref(soundOn: boolean, storage?: StorageLike | null): void {
+  const store = getSafeStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(CLIPS_SOUND_STORAGE_KEY, soundOn ? 'on' : 'off');
+  } catch {
+    // Ignore storage quota errors
+  }
 }

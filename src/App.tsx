@@ -28,7 +28,6 @@ import { ClipsScreen } from './components/ClipsScreen.tsx';
 import { CreateUserRoomModal } from './components/CreateUserRoomModal.tsx';
 import { HomeScreen } from './components/HomeScreen.tsx';
 import { LanguageScreen } from './components/LanguageScreen.tsx';
-import { OfflineBanner } from './components/OfflineBanner.tsx';
 import { GoldStarBadge, MstarLogo } from './components/MstarLogo.tsx';
 import { MoviePickerModal, PrivateRoomModal } from './components/Modals.tsx';
 import { type WatchProgressPayload } from './components/MoviePlayer.tsx';
@@ -50,8 +49,8 @@ import {
 } from './utils/continueWatching.ts';
 import {
   OWNER_LONG_PRESS_MS,
-  checkOwnerPin,
   readOwnerMode,
+  verifyOwnerPin,
   writeOwnerMode,
 } from './utils/ownerMode.ts';
 import {
@@ -273,11 +272,20 @@ export default function App() {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  const wasOnlineRef = useRef<boolean>(true);
+
   useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 3200);
+    const t = window.setTimeout(() => setToast(null), 3000);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (wasOnlineRef.current && !isNetworkOnline) {
+      setToast('Hakuna mtandao');
+    }
+    wasOnlineRef.current = isNetworkOnline;
+  }, [isNetworkOnline]);
 
   const sendWs = useCallback((payload: ClientToServerEvent) => {
     const socket = wsRef.current;
@@ -888,9 +896,10 @@ export default function App() {
     setScreen('home');
   };
 
-  const handlePinSubmit = (event: React.FormEvent) => {
+  const handlePinSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (checkOwnerPin(pinDraft)) {
+    const ok = await verifyOwnerPin(pinDraft);
+    if (ok) {
       writeOwnerMode(true);
       setIsOwner(true);
       setAdminUnlocked(true);
@@ -1180,17 +1189,6 @@ export default function App() {
         onCreate={handleCreatePrivateRoom}
         onClose={() => setPrivateModalOpen(false)}
       />
-
-      {/* Offline notice (only when origin HEAD ping truly fails) */}
-      {!isNetworkOnline && screen !== 'room' && (
-        <OfflineBanner
-          lang={lang}
-          isChecking={isCheckingNetwork}
-          onRetry={() => {
-            void retryNetworkCheck();
-          }}
-        />
-      )}
 
       {/* Quiet confirmation toast */}
       {toast && (
