@@ -225,6 +225,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Show Swahili toast whenever a Supabase operation fails and falls back to localStorage
+  useEffect(() => {
+    return roomsService.onError((message) => {
+      setToast(message);
+    });
+  }, []);
+
   // Load user-created rooms and handle /?code=123456 or /?uroom=<id> deep links
   useEffect(() => {
     let cancelled = false;

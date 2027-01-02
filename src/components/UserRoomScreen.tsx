@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Globe, Lock, Send, Share2, Users } from 'lucide-react';
 import {
   getCoverOption,
+  mergeUniqueMessages,
   roomsService,
   type UserRoom,
   type UserRoomMessage,
 } from '../services/roomsService.ts';
-import { formatShortClock } from '../shared/mstarLogic.ts';
 import type { Language, MovieDef } from '../shared/types.ts';
 import { MoviePlayer, type WatchProgressPayload } from './MoviePlayer.tsx';
 
@@ -69,30 +69,43 @@ export function UserRoomScreen({
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     setMessages(roomsService.readRoomMessages(room.id));
-  }, [room.id]);
+
+    void (async () => {
+      const loaded = await roomsService.loadRoomMessages(room.id, displayName);
+      if (!cancelled) {
+        setMessages(loaded);
+      }
+    })();
+
+    const unsubscribe = roomsService.subscribeRoomMessages(
+      room.id,
+      (incoming) => {
+        if (!cancelled) {
+          setMessages((prev) => mergeUniqueMessages(prev, incoming));
+        }
+      },
+      displayName,
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [room.id, displayName]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length]);
 
-  const handleSend = (event: React.FormEvent) => {
+  const handleSend = async (event: React.FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    const next: UserRoomMessage[] = [
-      ...messages,
-      {
-        id: `umsg-${Date.now()}`,
-        senderName: displayName,
-        text,
-        timestamp: formatShortClock(),
-        isSelf: true,
-      },
-    ];
-    setMessages(next);
-    roomsService.writeRoomMessages(room.id, next);
     setDraft('');
+    const saved = await roomsService.sendRoomMessage(room.id, displayName, text);
+    setMessages((prev) => mergeUniqueMessages(prev, saved));
   };
 
   return (
