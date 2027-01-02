@@ -2,11 +2,14 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import { initPWAInstallCapture } from './hooks/usePWAInstall.ts';
 import {
   readLastReloadedScript,
   shouldReloadOnControllerChange,
   writeLastReloadedScript,
 } from './utils/swUpdate.ts';
+
+initPWAInstallCapture();
 
 const SW_UPDATE_INTERVAL_MS = 30 * 60 * 1000;
 

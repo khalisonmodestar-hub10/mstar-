@@ -11,23 +11,23 @@ interface PWAInstallButtonProps {
 
 const INSTALL_COPY = {
   sw: {
-    label: 'Install Mstar',
-    iosTitle: 'Sakinisha Mstar (iPhone)',
+    label: 'Install App',
+    iosTitle: 'Install App (iPhone)',
     iosStep1: 'Bonyeza Share chini ya Safari.',
     iosStep2: 'Chagua Add to Home Screen.',
-    androidTitle: 'Sakinisha Mstar',
-    androidStep1: 'Bonyeza menyu (⋮) kwenye kivinjari chako.',
-    androidStep2: 'Chagua "Install app" au "Add to Home screen".',
+    androidTitle: 'Install App',
+    androidStep1: 'Chrome menu ⋮ > Install app / Add to Home screen',
+    androidStep2: 'Thibitisha ili Mstar ionekane kwenye skrini kuu.',
     close: 'Funga',
   },
   en: {
-    label: 'Install Mstar',
-    iosTitle: 'Install Mstar (iPhone)',
+    label: 'Install App',
+    iosTitle: 'Install App (iPhone)',
     iosStep1: 'Tap Share in Safari.',
     iosStep2: 'Choose Add to Home Screen.',
-    androidTitle: 'Install Mstar',
-    androidStep1: 'Tap the browser menu (⋮).',
-    androidStep2: 'Choose "Install app" or "Add to Home screen".',
+    androidTitle: 'Install App',
+    androidStep1: 'Chrome menu ⋮ > Install app / Add to Home screen',
+    androidStep2: 'Confirm to add Mstar to your home screen.',
     close: 'Close',
   },
 } as const;
