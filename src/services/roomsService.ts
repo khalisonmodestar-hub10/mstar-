@@ -83,6 +83,8 @@ export interface StorageLike {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
   removeItem?: (key: string) => void;
+  length?: number;
+  key?: (index: number) => string | null;
 }
 
 export interface UserRoomMessage {
@@ -314,72 +316,25 @@ export function mapPresenceStateToMembers(
   });
 }
 
-function sanitizeRoom(value: unknown): UserRoom | null {
-  if (!value || typeof value !== 'object') return null;
-  const raw = value as Record<string, unknown>;
-  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : '';
-  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
-  if (!id || !name) return null;
-  const privacy: RoomPrivacy = raw.privacy === 'private' ? 'private' : 'public';
-  const inviteCode =
-    privacy === 'private' &&
-    typeof raw.inviteCode === 'string' &&
-    isValidSixDigitCode(raw.inviteCode)
-      ? raw.inviteCode.trim()
-      : undefined;
-
-  return {
-    id,
-    name,
-    description:
-      typeof raw.description === 'string' ? raw.description.trim() : '',
-    coverColor:
-      typeof raw.coverColor === 'string' && raw.coverColor
-        ? getCoverOption(raw.coverColor).id
-        : ROOM_COVER_COLORS[0].id,
-    privacy,
-    inviteCode,
-    hostName:
-      typeof raw.hostName === 'string' && raw.hostName.trim()
-        ? raw.hostName.trim()
-        : 'Host',
-    memberCount:
-      typeof raw.memberCount === 'number' &&
-      Number.isFinite(raw.memberCount) &&
-      raw.memberCount >= 1
-        ? Math.floor(raw.memberCount)
-        : 1,
-    createdAt:
-      typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
-        ? raw.createdAt
-        : Date.now(),
-  };
-}
-
-function readAllRoomsSync(storage?: StorageLike | null): UserRoom[] {
+export function clearLegacyDemoStorage(storage?: StorageLike | null): void {
   const store = getSafeStorage(storage);
-  if (!store) return [];
+  if (!store || !store.removeItem) return;
   try {
-    const raw = store.getItem(USER_ROOMS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(sanitizeRoom).filter((r): r is UserRoom => r !== null);
+    store.removeItem(USER_ROOMS_STORAGE_KEY);
+    if (typeof store.length === 'number' && typeof store.key === 'function') {
+      const toDelete: string[] = [];
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k && k.startsWith(USER_ROOM_MESSAGES_PREFIX)) {
+          toDelete.push(k);
+        }
+      }
+      for (const k of toDelete) {
+        store.removeItem(k);
+      }
+    }
   } catch {
-    return [];
-  }
-}
-
-function writeAllRoomsSync(
-  rooms: UserRoom[],
-  storage?: StorageLike | null,
-): void {
-  const store = getSafeStorage(storage);
-  if (!store) return;
-  try {
-    store.setItem(USER_ROOMS_STORAGE_KEY, JSON.stringify(rooms));
-  } catch {
-    // Ignore storage quota / private mode errors
+    // Ignore storage cleanup errors
   }
 }
 
@@ -423,10 +378,6 @@ function filterVisibleRooms(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-function upsertCachedRoom(room: UserRoom, storage?: StorageLike | null): void {
-  const existing = readAllRoomsSync(storage).filter((r) => r.id !== room.id);
-  writeAllRoomsSync([room, ...existing], storage);
-}
 
 export function createRoomsService(
   storage?: StorageLike | null,
@@ -475,31 +426,6 @@ export function createRoomsService(
     };
   }
 
-  function readRoomMessages(roomId: string): UserRoomMessage[] {
-    const store = getSafeStorage(storage);
-    if (!store) return [];
-    try {
-      const raw = store.getItem(`${USER_ROOM_MESSAGES_PREFIX}${roomId}`);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? (parsed as UserRoomMessage[]) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function writeRoomMessages(roomId: string, messages: UserRoomMessage[]): void {
-    const store = getSafeStorage(storage);
-    if (!store) return;
-    try {
-      store.setItem(
-        `${USER_ROOM_MESSAGES_PREFIX}${roomId}`,
-        JSON.stringify(messages.slice(-100)),
-      );
-    } catch {
-      // Ignore quota errors
-    }
-  }
 
   function markPrivateRoomUnlocked(roomId: string): void {
     const unlocked = readUnlockedPrivateIds(storage);
@@ -851,8 +777,6 @@ export function createRoomsService(
     createRoom,
     joinRoom,
     deleteRoom,
-    readRoomMessages,
-    writeRoomMessages,
     loadRoomMessages,
     sendRoomMessage,
     subscribeRoomMessages,

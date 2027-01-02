@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  clearLegacyDemoStorage,
   createRoomsService,
   generateSixDigitCode,
   isValidSixDigitCode,
@@ -24,6 +25,10 @@ function createMemoryStorage(): StorageLike {
     removeItem: (k) => {
       map.delete(k);
     },
+    get length() {
+      return map.size;
+    },
+    key: (index: number) => Array.from(map.keys())[index] ?? null,
   };
 }
 
@@ -218,7 +223,7 @@ test('createRoom inserts only name, description, and video_url into Supabase roo
     videoUrl: 'https://example.com/movie.mp4',
     coverColor: 'ocean-blue',
     privacy: 'public',
-    hostName: 'Baraka',
+    hostName: 'Host One',
   });
 
   assert.deepEqual(Object.keys(fake.insertedRoomPayloads[0]).sort(), [
@@ -238,18 +243,18 @@ test('createRoom inserts only name, description, and video_url into Supabase roo
   const unsub = service.subscribeRoomMessages(
     created.id,
     (msg) => receivedRealtime.push(msg.text),
-    'Baraka',
+    'Host One',
   );
-  await service.sendRoomMessage(created.id, 'Baraka', 'Karibuni!');
+  await service.sendRoomMessage(created.id, 'Host One', 'Karibuni!');
   fake.emitRealtimeInsert({
     id: 'sb-rt-99',
     room_id: created.id,
-    sender: 'Amina',
+    sender: 'Guest Two',
     text: 'Asante sana!',
     created_at: new Date(1700000090000).toISOString(),
   });
   assert.deepEqual(receivedRealtime, ['Asante sana!']);
-  assert.equal((await service.loadRoomMessages(created.id, 'Baraka')).length, 2);
+  assert.equal((await service.loadRoomMessages(created.id, 'Host One')).length, 2);
   unsub();
   assert.equal(fake.getRemovedChannels(), 1);
 
@@ -275,7 +280,7 @@ test('createRoom and listRooms never silently fall back to localStorage and emit
         name: 'Chumba Kifailure',
         coverColor: 'midnight-gold',
         privacy: 'public',
-        hostName: 'Baraka',
+        hostName: 'Host One',
       }),
     /video_url/,
   );
@@ -309,8 +314,8 @@ test('row mappers and mergeUniqueMessages deduplicate cleanly', () => {
   assert.equal(room?.videoUrl, 'https://example.com/a.mp4');
 
   const m1 = mapSupabaseMessageRow(
-    { id: 'm1', room_id: '42', sender: 'Salma', text: 'Habari', created_at: '2027-01-01T12:05:00.000Z' },
-    'Salma',
+    { id: 'm1', room_id: '42', sender: 'Host Two', text: 'Habari', created_at: '2027-01-01T12:05:00.000Z' },
+    'Host Two',
   )!;
   assert.equal(m1.isSelf, true);
   assert.equal(mergeUniqueMessages([m1], m1).length, 1);
@@ -366,4 +371,23 @@ test('loadRoomMessages and sendRoomMessage never fall back to localStorage on Su
     /messages table unavailable/,
   );
   assert.equal(store.getItem('mstar_user_room_msgs_sb-room-1'), null);
+});
+
+test('clearLegacyDemoStorage deletes stale local rooms and messages while preserving user profile', () => {
+  const store = createMemoryStorage();
+  store.setItem('mstar_user_rooms', '[{"id":"old-demo"}]');
+  store.setItem('mstar_user_room_msgs_old-demo', '[{"text":"hi"}]');
+  store.setItem('mstar_user_room_msgs_abc', '[{"text":"yo"}]');
+  store.setItem('mstar_display_name', 'Mimi');
+  store.setItem('mstar_lang', 'sw');
+  store.setItem('mstar_unlocked_private_rooms', '["r1"]');
+
+  clearLegacyDemoStorage(store);
+
+  assert.equal(store.getItem('mstar_user_rooms'), null);
+  assert.equal(store.getItem('mstar_user_room_msgs_old-demo'), null);
+  assert.equal(store.getItem('mstar_user_room_msgs_abc'), null);
+  assert.equal(store.getItem('mstar_display_name'), 'Mimi');
+  assert.equal(store.getItem('mstar_lang'), 'sw');
+  assert.equal(store.getItem('mstar_unlocked_private_rooms'), '["r1"]');
 });

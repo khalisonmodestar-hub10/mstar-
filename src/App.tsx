@@ -5,8 +5,6 @@ import { Clapperboard, Globe, Home, MessageCircle } from 'lucide-react';
 import { MOODS, MOVIES, UI_COPY } from './shared/mstarData.ts';
 import {
   appendUniqueMessage,
-  detectLikelyLanguage,
-  formatShortClock,
   generateRoomCode,
   getInitials,
   getMessageDisplayText,
@@ -35,6 +33,7 @@ import { RoomScreen } from './components/RoomScreen.tsx';
 import { UserRoomScreen } from './components/UserRoomScreen.tsx';
 import { UsernameModal } from './components/UsernameModal.tsx';
 import {
+  clearLegacyDemoStorage,
   roomsService,
   type CreateRoomInput,
   type UserRoom,
@@ -112,7 +111,6 @@ export default function App() {
   });
 
   const [screen, setScreen] = useState<AppScreen>(() => {
-    if (initialInviteRef.current) return 'room';
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get('autostart') === '1') return 'home';
@@ -226,8 +224,9 @@ export default function App() {
     });
   }, []);
 
-  // Load user-created rooms and handle /?code=123456 or /?uroom=<id> deep links
+  // Purge any stale localStorage room/message cache and load real rooms from Supabase only
   useEffect(() => {
+    clearLegacyDemoStorage();
     let cancelled = false;
     void (async () => {
       const loaded = await roomsService.listRooms();
@@ -313,23 +312,6 @@ export default function App() {
           return;
         }
         setWsConnected(true);
-        const current = activeRoomRef.current;
-        ws.send(
-          JSON.stringify({
-            type: 'room:join',
-            roomId: current.roomId,
-            moodId: current.moodId,
-            privateName: current.privateName,
-            privateCode: current.privateCode,
-            user: {
-              id: userId,
-              name: displayName,
-              city: lang === 'sw' ? 'Usiku' : 'Night Sky',
-              isPremium,
-              preferredLang: lang,
-            },
-          } satisfies ClientToServerEvent),
-        );
       };
 
       ws.onmessage = (event) => {
@@ -746,21 +728,7 @@ export default function App() {
     });
 
     if (!sent) {
-      const detectedLang = detectLikelyLanguage(text, lang);
-      const localMsg: ChatMessage = {
-        id: `local-${Date.now()}`,
-        roomId: activeRoomId,
-        senderId: userId,
-        senderName: displayName,
-        senderInitials: getInitials(displayName),
-        senderTone: '#3A526B',
-        senderIsPremium: isPremium,
-        originalText: text,
-        originalLang: detectedLang,
-        translations: { [detectedLang]: text },
-        timestamp: formatShortClock(),
-      };
-      setRoomMessages((prev) => appendUniqueMessage(prev, localMsg));
+      setToast(lang === 'sw' ? 'Mtandao umeshindwa' : 'Connection failed');
     }
   };
 

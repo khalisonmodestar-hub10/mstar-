@@ -48,7 +48,7 @@ test('deriveClipTitle, toggleClipLike, addClipComment, and writeClips work clean
 
   const commented = addClipComment(liked, base[0].id, {
     id: 'c1',
-    author: 'Baraka',
+    author: 'Mimi',
     text: 'Kali sana!',
     timestamp: '21:10',
   });
@@ -87,7 +87,7 @@ test('pruneBrokenUploadedClips removes uploaded clips missing from IndexedDB whi
     {
       id: 'broken-upload',
       title: 'Old name only',
-      author: 'Baraka',
+      author: 'Mimi',
       isUploaded: true,
       likes: 0,
       likedByMe: false,
@@ -97,7 +97,7 @@ test('pruneBrokenUploadedClips removes uploaded clips missing from IndexedDB whi
     {
       id: 'valid-upload',
       title: 'Saved blob clip',
-      author: 'Baraka',
+      author: 'Mimi',
       isUploaded: true,
       likes: 2,
       likedByMe: false,
@@ -119,11 +119,11 @@ test('formatClipDisplayTitle replaces long hash-like filenames with Clip ya @use
   assert.equal(isHashLikeTitle('1000234567890123'), true);
   assert.equal(isHashLikeTitle('VID2027010112345678'), true);
   assert.equal(isHashLikeTitle('Mvua ya Usiku'), false);
-  assert.equal(isHashLikeTitle('Bahari ya Nyota'), false);
+  assert.equal(isHashLikeTitle('Usiku wa Pwani'), false);
 
   assert.equal(
-    formatClipDisplayTitle('a8f9b2c4d6e8f01234567890abcdef12', 'Baraka'),
-    'Clip ya @Baraka',
+    formatClipDisplayTitle('a8f9b2c4d6e8f01234567890abcdef12', 'Mimi'),
+    'Clip ya @Mimi',
   );
-  assert.equal(formatClipDisplayTitle('Mvua ya Usiku', 'Baraka'), 'Mvua ya Usiku');
+  assert.equal(formatClipDisplayTitle('Mvua ya Usiku', 'Mimi'), 'Mvua ya Usiku');
 });

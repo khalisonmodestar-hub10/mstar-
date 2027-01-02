@@ -15,7 +15,7 @@ export const MOVIES: MovieDef[] = [
   {
     id: 'coastal-night',
     title: {
-      sw: 'Bahari ya Nyota',
+      sw: 'Usiku wa Pwani',
       en: 'Sea of Quiet Stars',
     },
     synopsis: {
@@ -108,8 +108,8 @@ export const MOODS: MoodDef[] = [
       en: 'Slow down and let your mind rest',
     },
     roomTitle: {
-      sw: 'Chumba cha Kutua Moyo',
-      en: 'Quiet Minds Room',
+      sw: 'Chumba',
+      en: 'Room',
     },
     defaultMovieId: 'rooftop-rain',
     accentTint: 'rgba(130, 165, 224, 0.14)',
@@ -126,8 +126,8 @@ export const MOODS: MoodDef[] = [
       en: 'Watch a soft film with fellow night owls',
     },
     roomTitle: {
-      sw: 'Chumba cha Usiku Mrefu',
-      en: 'Late Night Owls Room',
+      sw: 'Chumba',
+      en: 'Room',
     },
     defaultMovieId: 'midnight-train',
     accentTint: 'rgba(155, 146, 214, 0.14)',
@@ -144,8 +144,8 @@ export const MOODS: MoodDef[] = [
       en: 'Light stories and warm late-night humor',
     },
     roomTitle: {
-      sw: 'Chumba cha Tabasamu',
-      en: 'Good Laughs Room',
+      sw: 'Chumba',
+      en: 'Room',
     },
     defaultMovieId: 'campfire-stories',
     accentTint: 'rgba(232, 173, 108, 0.14)',
@@ -162,8 +162,8 @@ export const MOODS: MoodDef[] = [
       en: 'Meet gentle new people around the sky',
     },
     roomTitle: {
-      sw: 'Chumba cha Marafiki',
-      en: 'New Friends Room',
+      sw: 'Chumba',
+      en: 'Room',
     },
     defaultMovieId: 'coastal-night',
     accentTint: 'rgba(118, 191, 178, 0.14)',

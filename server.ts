@@ -245,10 +245,7 @@ async function startServer(): Promise<void> {
     res.status(201).json(buildSnapshot(room, ''));
   });
 
-  // Seed default mood rooms on startup
-  for (const mood of MOODS) {
-    getOrCreateMoodRoom(mood.id);
-  }
+  // Rooms are created on demand only — no pre-seeded fake/demo rooms.
 
   // Mount Vite middleware in dev or serve static dist in production
   if (!isProduction) {
