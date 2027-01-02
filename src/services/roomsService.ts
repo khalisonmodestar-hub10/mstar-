@@ -11,7 +11,7 @@ export const USER_ROOM_MESSAGES_PREFIX = 'mstar_user_room_msgs_';
 export const UNLOCKED_PRIVATE_ROOMS_KEY = 'mstar_unlocked_private_rooms';
 export const SUPABASE_ERROR_MESSAGE_SW = 'Mtandao umeshindwa';
 
-const DEFAULT_SUPABASE_URL = 'https://vrzrrhkyzqibajjryhcd.supabase.co';
+const DEFAULT_SUPABASE_URL = 'https://vtjkuqmgaklidwntaybg.supabase.co';
 const DEFAULT_SUPABASE_PUBLISHABLE_KEY =
   'sb_publishable_Bjxz1i-zwWHz9MyUM-mV8g_WoOhMFie';
 
@@ -381,7 +381,8 @@ export function createRoomsService(
     errorListeners.add(options.onError);
   }
 
-  function emitError(): void {
+  function emitError(context: string, err: unknown): void {
+    console.error(`[Mstar Supabase] ${context}:`, err);
     for (const listener of errorListeners) {
       try {
         listener(SUPABASE_ERROR_MESSAGE_SW);
@@ -452,8 +453,8 @@ export function createRoomsService(
         const visible = filterVisibleRooms(mapped, unlocked);
         writeAllRoomsSync(visible, storage);
         return visible;
-      } catch {
-        emitError();
+      } catch (err) {
+        emitError('listRooms', err);
       }
     }
 
@@ -512,8 +513,8 @@ export function createRoomsService(
         }
         upsertCachedRoom(saved, storage);
         return saved;
-      } catch {
-        emitError();
+      } catch (err) {
+        emitError('createRoom', err);
       }
     }
 
@@ -591,8 +592,8 @@ export function createRoomsService(
           }
         }
         return null;
-      } catch {
-        emitError();
+      } catch (err) {
+        emitError('joinRoom', err);
       }
     }
 
@@ -627,8 +628,8 @@ export function createRoomsService(
           throw error;
         }
         deletedRemote = true;
-      } catch {
-        emitError();
+      } catch (err) {
+        emitError('deleteRoom', err);
       }
     }
 
@@ -678,8 +679,8 @@ export function createRoomsService(
 
         writeRoomMessages(roomId, mapped);
         return mapped;
-      } catch {
-        emitError();
+      } catch (err) {
+        emitError('loadRoomMessages', err);
       }
     }
 
@@ -721,8 +722,8 @@ export function createRoomsService(
         const cached = mergeUniqueMessages(readRoomMessages(roomId), mapped);
         writeRoomMessages(roomId, cached);
         return mapped;
-      } catch {
-        emitError();
+      } catch (err) {
+        emitError('sendRoomMessage', err);
       }
     }
 
@@ -777,8 +778,8 @@ export function createRoomsService(
           // Ignore unsubscribe errors
         }
       };
-    } catch {
-      emitError();
+    } catch (err) {
+      emitError('subscribeRoomMessages', err);
       return () => {};
     }
   }
