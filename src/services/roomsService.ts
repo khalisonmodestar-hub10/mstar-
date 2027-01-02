@@ -11,7 +11,7 @@ export const USER_ROOM_MESSAGES_PREFIX = 'mstar_user_room_msgs_';
 export const UNLOCKED_PRIVATE_ROOMS_KEY = 'mstar_unlocked_private_rooms';
 export const SUPABASE_ERROR_MESSAGE_SW = 'Mtandao umeshindwa';
 
-const DEFAULT_SUPABASE_URL = 'https://vtjkuqmgaklidwntaybg.supabase.co';
+const DEFAULT_SUPABASE_URL = 'https://vtjkuqmgaklidwnfoybg.supabase.co';
 const DEFAULT_SUPABASE_PUBLISHABLE_KEY =
   'sb_publishable_Bjxz1i-zwWHz9MyUM-mV8g_WoOhMFie';
 
