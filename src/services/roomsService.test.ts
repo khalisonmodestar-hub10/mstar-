@@ -337,7 +337,7 @@ test('Supabase failures emit exact Swahili message and fall back to localStorage
   });
   assert.ok(created.id.startsWith('uroom-'));
   assert.equal(errors[0], SUPABASE_ERROR_MESSAGE_SW);
-  assert.equal(SUPABASE_ERROR_MESSAGE_SW, 'Mtandao umeshindwa, jaribu tena');
+  assert.equal(SUPABASE_ERROR_MESSAGE_SW, 'Mtandao umeshindwa');
 
   const listed = await service.listRooms();
   assert.equal(listed.length, 1);
@@ -349,7 +349,7 @@ test('Supabase failures emit exact Swahili message and fall back to localStorage
   assert.equal(loaded.length, 1);
   assert.equal(loaded[0].text, 'Salama');
   assert.ok(errors.length >= 4);
-  assert.ok(errors.every((e) => e === 'Mtandao umeshindwa, jaribu tena'));
+  assert.ok(errors.every((e) => e === 'Mtandao umeshindwa'));
 });
 
 test('row mappers and mergeUniqueMessages deduplicate cleanly', () => {

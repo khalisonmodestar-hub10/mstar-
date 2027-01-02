@@ -9,7 +9,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 export const USER_ROOMS_STORAGE_KEY = 'mstar_user_rooms';
 export const USER_ROOM_MESSAGES_PREFIX = 'mstar_user_room_msgs_';
 export const UNLOCKED_PRIVATE_ROOMS_KEY = 'mstar_unlocked_private_rooms';
-export const SUPABASE_ERROR_MESSAGE_SW = 'Mtandao umeshindwa, jaribu tena';
+export const SUPABASE_ERROR_MESSAGE_SW = 'Mtandao umeshindwa';
 
 const DEFAULT_SUPABASE_URL = 'https://vrzrrhkyzqibajjryhcd.supabase.co';
 const DEFAULT_SUPABASE_PUBLISHABLE_KEY =
