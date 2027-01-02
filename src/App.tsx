@@ -2,10 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Analytics } from '@vercel/analytics/react';
 import { Clapperboard, Globe, Home, MessageCircle } from 'lucide-react';
-import { MOODS, MOVIES, ROOM_COMPANIONS, SEED_MESSAGES, UI_COPY } from './shared/mstarData.ts';
+import { MOODS, MOVIES, UI_COPY } from './shared/mstarData.ts';
 import {
   appendUniqueMessage,
-  buildRoomRoster,
   detectLikelyLanguage,
   formatShortClock,
   generateRoomCode,
@@ -166,25 +165,18 @@ export default function App() {
   const [privateRoomName, setPrivateRoomName] = useState<string | undefined>(undefined);
   const [privateRoomCode, setPrivateRoomCode] = useState<string | undefined>(undefined);
   const [activeMovieId, setActiveMovieId] = useState<string>(initialMovieId);
-  const [roomMessages, setRoomMessages] = useState<ChatMessage[]>(SEED_MESSAGES[initialMoodId]);
-  const [roomMembers, setRoomMembers] = useState<RoomMember[]>(() =>
-    buildRoomRoster(
-      ROOM_COMPANIONS[initialMoodId],
-      [
-        {
-          id: userId,
-          name: displayName,
-          city: 'Night Sky',
-          avatarInitials: getInitials(displayName),
-          avatarTone: '#3A526B',
-          isPremium,
-          isSelf: true,
-        },
-      ],
-      userId,
-      5,
-    ),
-  );
+  const [roomMessages, setRoomMessages] = useState<ChatMessage[]>([]);
+  const [roomMembers, setRoomMembers] = useState<RoomMember[]>(() => [
+    {
+      id: userId,
+      name: displayName,
+      city: 'Night Sky',
+      avatarInitials: getInitials(displayName),
+      avatarTone: '#3A526B',
+      isPremium,
+      isSelf: true,
+    },
+  ]);
 
   // Translation state
   const [translationMode, setTranslationMode] = useState<ChatTranslationMode>('original');
@@ -645,66 +637,34 @@ export default function App() {
   const handleOpenMoodRoom = (moodId: MoodId, overrideMovieId?: string) => {
     const moodDef = MOODS.find((m) => m.id === moodId) ?? MOODS[0];
     const targetMovieId = overrideMovieId ?? moodDef.defaultMovieId;
-    const roomId = `mood-${moodId}`;
     setActiveMoodId(moodId);
-    setActiveRoomId(roomId);
-    setIsPrivateRoom(false);
-    setPrivateRoomName(undefined);
-    setPrivateRoomCode(undefined);
     setActiveMovieId(targetMovieId);
-    setTranslationErrors({});
-    setRoomMessages(SEED_MESSAGES[moodId]);
-    setRoomMembers(
-      buildRoomRoster(
-        ROOM_COMPANIONS[moodId],
-        [
-          {
-            id: userId,
-            name: displayName,
-            city: lang === 'sw' ? 'Usiku' : 'Night Sky',
-            avatarInitials: getInitials(displayName),
-            avatarTone: '#3A526B',
-            isPremium,
-            isSelf: true,
-          },
-        ],
-        userId,
-        5,
-      ),
-    );
-    activeRoomRef.current = { roomId, moodId };
-    sendWs({
-      type: 'room:join',
-      roomId,
-      moodId,
-      user: {
-        id: userId,
-        name: displayName,
-        city: lang === 'sw' ? 'Usiku' : 'Night Sky',
-        isPremium,
-        preferredLang: lang,
-      },
-    });
-    const movieDef = MOVIES.find((m) => m.id === targetMovieId);
-    if (movieDef) {
-      const saved = writeContinueWatching({
-        title: movieDef.title[lang],
-        movieId: movieDef.id,
-        roomMoodId: moodId,
-        positionSec:
-          continueWatching?.movieId === movieDef.id ? continueWatching.positionSec : 0,
-        durationSec: movieDef.durationSec,
-        isLocalFile: false,
-        updatedAt: Date.now(),
+    const targetRoom = activeUserRoom ?? userRooms[0];
+    if (targetRoom) {
+      setActiveUserRoom(targetRoom);
+      trackEvent('room_opened', {
+        room: targetRoom.id,
+        isPrivate: targetRoom.privacy === 'private',
       });
-      if (saved) setContinueWatching(saved);
+      setScreen('user-room');
+      return;
     }
-    trackEvent('room_opened', {
-      room: getRoomSlug(moodId, targetMovieId),
-      isPrivate: false,
-    });
-    setScreen('room');
+    setCreateRoomModalOpen(true);
   };
+
+  const handleOpenRoomTab = useCallback(() => {
+    if (activeUserRoom) {
+      setScreen('user-room');
+      return;
+    }
+    if (userRooms.length > 0) {
+      setActiveUserRoom(userRooms[0]);
+      setScreen('user-room');
+      return;
+    }
+    setScreen('home');
+    setToast(lang === 'sw' ? 'Hakuna vyumba bado' : 'No rooms yet');
+  }, [activeUserRoom, userRooms, lang]);
 
   const handleContinueWatching = (entry: ContinueWatchingEntry) => {
     handleOpenMoodRoom(entry.roomMoodId, entry.movieId);
@@ -740,25 +700,7 @@ export default function App() {
     setPrivateRoomCode(code);
     setActiveMovieId(payload.movieId);
     setTranslationErrors({});
-    setRoomMessages([
-      {
-        id: `priv-welcome-${roomId}`,
-        roomId,
-        senderId: 'mstar',
-        senderName: 'Mstar',
-        senderInitials: 'MS',
-        senderTone: '#2F4D7A',
-        senderIsPremium: true,
-        originalText: 'Welcome to your private night room. Share the room code with close friends.',
-        originalLang: 'en',
-        translations: {
-          sw: 'Karibu kwenye chumba chako binafsi cha usiku. Shiriki namba ya chumba na marafiki wa karibu.',
-          en: 'Welcome to your private night room. Share the room code with close friends.',
-        },
-        timestamp: formatShortClock(),
-        isSystem: true,
-      },
-    ]);
+    setRoomMessages([]);
     setRoomMembers([
       {
         id: userId,
@@ -981,7 +923,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setScreen('room')}
+              onClick={handleOpenRoomTab}
               className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 screen === 'room' || screen === 'user-room'
                   ? 'text-[#F2C15A]'
@@ -1084,6 +1026,7 @@ export default function App() {
             room={activeUserRoom}
             movie={activeMovie}
             lang={lang}
+            userId={userId}
             displayName={displayName}
             onBack={() => setScreen('home')}
             onOpenMoviePicker={() => setMoviePickerOpen(true)}
@@ -1151,7 +1094,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setScreen('room')}
+          onClick={handleOpenRoomTab}
           className={`flex flex-col items-center justify-center h-full gap-0.5 cursor-pointer transition-colors ${
             screen === 'room' || screen === 'user-room' ? 'text-[#F2C15A]' : 'text-[#9AA8C4]'
           }`}

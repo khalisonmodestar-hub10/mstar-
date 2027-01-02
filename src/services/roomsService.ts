@@ -105,6 +105,13 @@ export interface SupabaseRoomRow {
   created_at?: string | number | null;
 }
 
+export interface RoomPresenceMember {
+  id: string;
+  name: string;
+  joinedAt: number;
+  isSelf?: boolean;
+}
+
 export interface SupabaseMessageRow {
   id: string | number;
   room_id: string | number;
@@ -258,6 +265,53 @@ export function mergeUniqueMessages(
 ): UserRoomMessage[] {
   if (existing.some((m) => m.id === incoming.id)) return existing;
   return [...existing, incoming];
+}
+
+export function mapPresenceStateToMembers(
+  presenceState: Record<string, unknown[]>,
+  selfUser: { id: string; name: string },
+): RoomPresenceMember[] {
+  const byId = new Map<string, RoomPresenceMember>();
+
+  for (const [key, entries] of Object.entries(presenceState ?? {})) {
+    if (!Array.isArray(entries) || entries.length === 0) continue;
+    const raw = entries[0] as Record<string, unknown> | null;
+    const id =
+      raw && typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim()
+        : key.trim();
+    if (!id) continue;
+    const name =
+      raw && typeof raw.name === 'string' && raw.name.trim()
+        ? raw.name.trim()
+        : 'Mgeni';
+    const joinedAt =
+      raw && typeof raw.joinedAt === 'number' && Number.isFinite(raw.joinedAt)
+        ? raw.joinedAt
+        : Date.now();
+    byId.set(id, {
+      id,
+      name,
+      joinedAt,
+      isSelf: id === selfUser.id,
+    });
+  }
+
+  // Always include self so when alone in a room members count = 1
+  if (!byId.has(selfUser.id)) {
+    byId.set(selfUser.id, {
+      id: selfUser.id,
+      name: selfUser.name.trim() || 'Mgeni',
+      joinedAt: Date.now(),
+      isSelf: true,
+    });
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    if (a.isSelf) return -1;
+    if (b.isSelf) return 1;
+    return a.joinedAt - b.joinedAt;
+  });
 }
 
 function sanitizeRoom(value: unknown): UserRoom | null {
@@ -619,32 +673,27 @@ export function createRoomsService(
     roomId: string,
     currentUserName?: string,
   ): Promise<UserRoomMessage[]> {
-    if (client) {
-      try {
-        const { data, error } = await client
-          .from('messages')
-          .select('*')
-          .eq('room_id', roomId)
-          .order('created_at', { ascending: true });
-
-        if (error) {
-          throw error;
-        }
-
-        const mapped = (Array.isArray(data) ? data : [])
-          .map((row) =>
-            mapSupabaseMessageRow(row as SupabaseMessageRow, currentUserName),
-          )
-          .filter((m): m is UserRoomMessage => m !== null);
-
-        writeRoomMessages(roomId, mapped);
-        return mapped;
-      } catch (err) {
-        emitError(err);
-      }
+    if (!client) {
+      emitError(new Error(SUPABASE_ERROR_MESSAGE_SW));
+      return [];
     }
 
-    return readRoomMessages(roomId);
+    const { data, error } = await client
+      .from('messages')
+      .select('*')
+      .eq('room_id', roomId)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      emitError(error);
+      return [];
+    }
+
+    return (Array.isArray(data) ? data : [])
+      .map((row) =>
+        mapSupabaseMessageRow(row as SupabaseMessageRow, currentUserName),
+      )
+      .filter((m): m is UserRoomMessage => m !== null);
   }
 
   async function sendRoomMessage(
@@ -652,51 +701,41 @@ export function createRoomsService(
     senderName: string,
     text: string,
   ): Promise<UserRoomMessage> {
+    if (!client) {
+      const err = new Error(SUPABASE_ERROR_MESSAGE_SW);
+      emitError(err);
+      throw err;
+    }
+
     const cleanText = text.trim();
     const cleanSender = senderName.trim() || 'Mgeni';
 
-    if (client) {
-      try {
-        const { data, error } = await client
-          .from('messages')
-          .insert({
-            room_id: roomId,
-            sender: cleanSender,
-            text: cleanText,
-          })
-          .select('*')
-          .single();
+    const { data, error } = await client
+      .from('messages')
+      .insert({
+        room_id: roomId,
+        sender: cleanSender,
+        text: cleanText,
+      })
+      .select('*')
+      .single();
 
-        if (error) {
-          throw error;
-        }
-
-        const mapped = mapSupabaseMessageRow(
-          data as SupabaseMessageRow,
-          cleanSender,
-        );
-        if (!mapped) {
-          throw new Error('INVALID_SUPABASE_MESSAGE_ROW');
-        }
-
-        const cached = mergeUniqueMessages(readRoomMessages(roomId), mapped);
-        writeRoomMessages(roomId, cached);
-        return mapped;
-      } catch (err) {
-        emitError(err);
-      }
+    if (error) {
+      const message = emitError(error);
+      throw new Error(message, { cause: error });
     }
 
-    const fallbackMsg: UserRoomMessage = {
-      id: `umsg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      senderName: cleanSender,
-      text: cleanText,
-      timestamp: formatClockFromTimestamp(Date.now()),
-      isSelf: true,
-    };
-    const cached = mergeUniqueMessages(readRoomMessages(roomId), fallbackMsg);
-    writeRoomMessages(roomId, cached);
-    return fallbackMsg;
+    const mapped = mapSupabaseMessageRow(
+      data as SupabaseMessageRow,
+      cleanSender,
+    );
+    if (!mapped) {
+      const err = new Error('INVALID_SUPABASE_MESSAGE_ROW');
+      emitError(err);
+      throw err;
+    }
+
+    return mapped;
   }
 
   function subscribeRoomMessages(
@@ -724,14 +763,77 @@ export function createRoomsService(
             if (!row) return;
             const mapped = mapSupabaseMessageRow(row, currentUserName);
             if (!mapped) return;
-            const cached = mergeUniqueMessages(readRoomMessages(roomId), mapped);
-            writeRoomMessages(roomId, cached);
             onMessage(mapped);
           },
         )
         .subscribe();
 
       return () => {
+        try {
+          void client.removeChannel(channel);
+        } catch {
+          // Ignore unsubscribe errors
+        }
+      };
+    } catch (err) {
+      emitError(err);
+      return () => {};
+    }
+  }
+
+  function subscribeRoomPresence(
+    roomId: string,
+    selfUser: { id: string; name: string },
+    onMembers: (members: RoomPresenceMember[]) => void,
+  ): () => void {
+    const fallbackSelf: RoomPresenceMember[] = [
+      {
+        id: selfUser.id,
+        name: selfUser.name.trim() || 'Mgeni',
+        joinedAt: Date.now(),
+        isSelf: true,
+      },
+    ];
+    onMembers(fallbackSelf);
+
+    if (!client) {
+      return () => {};
+    }
+
+    try {
+      const channel = client.channel(`mstar-presence-${roomId}`, {
+        config: {
+          presence: {
+            key: selfUser.id,
+          },
+        },
+      });
+
+      channel
+        .on('presence', { event: 'sync' }, () => {
+          const state = channel.presenceState() as Record<string, unknown[]>;
+          onMembers(mapPresenceStateToMembers(state, selfUser));
+        })
+        .subscribe(async (status) => {
+          if (status === 'SUBSCRIBED') {
+            try {
+              await channel.track({
+                id: selfUser.id,
+                name: selfUser.name.trim() || 'Mgeni',
+                joinedAt: Date.now(),
+              });
+            } catch {
+              // Ignore presence track error
+            }
+          }
+        });
+
+      return () => {
+        try {
+          void channel.untrack();
+        } catch {
+          // Ignore untrack errors
+        }
         try {
           void client.removeChannel(channel);
         } catch {
@@ -754,6 +856,7 @@ export function createRoomsService(
     loadRoomMessages,
     sendRoomMessage,
     subscribeRoomMessages,
+    subscribeRoomPresence,
     onError,
   };
 }
@@ -767,4 +870,5 @@ export const {
   loadRoomMessages,
   sendRoomMessage,
   subscribeRoomMessages,
+  subscribeRoomPresence,
 } = roomsService;

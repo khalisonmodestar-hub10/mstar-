@@ -48,18 +48,15 @@ test('getInitials returns up to two uppercase letters', () => {
   assert.equal(getInitials('  '), 'MS');
 });
 
-test('buildRoomRoster keeps exactly 5 people with current user included', () => {
+test('buildRoomRoster returns only real connected users and never pads with fake companions', () => {
   const companions: RoomMember[] = [
-    { id: 'c1', name: 'Amani', city: 'Dar', avatarInitials: 'AM', avatarTone: '#111', isPremium: true },
-    { id: 'c2', name: 'Claire', city: 'Nairobi', avatarInitials: 'CL', avatarTone: '#222', isPremium: false },
-    { id: 'c3', name: 'Baraka', city: 'Mwanza', avatarInitials: 'BK', avatarTone: '#333', isPremium: false },
-    { id: 'c4', name: 'Daniel', city: 'London', avatarInitials: 'DN', avatarTone: '#444', isPremium: false },
+    { id: 'c1', name: 'FakeOne', city: 'Dar', avatarInitials: 'FO', avatarTone: '#111', isPremium: true },
   ];
   const connected: RoomMember[] = [
     { id: 'u-self', name: 'Khalid', city: 'Arusha', avatarInitials: 'KH', avatarTone: '#555', isPremium: true },
   ];
   const roster = buildRoomRoster(companions, connected, 'u-self', 5);
-  assert.equal(roster.length, 5);
+  assert.equal(roster.length, 1);
   assert.equal(roster[0].id, 'u-self');
   assert.equal(roster[0].isSelf, true);
   assert.equal(roster[0].isPremium, true);

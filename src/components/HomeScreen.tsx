@@ -2,19 +2,14 @@ import { useState } from 'react';
 import {
   ArrowRight,
   Check,
-  CloudMoon,
   Film,
   Globe,
-  Heart,
   Lock,
-  Moon,
   Play,
   Plus,
   Share2,
-  Smile,
   Trash2,
   User,
-  Users,
 } from 'lucide-react';
 import {
   getCoverOption,
@@ -23,7 +18,7 @@ import {
 } from '../services/roomsService.ts';
 import { MOODS, MOVIES } from '../shared/mstarData.ts';
 import { validateDisplayName } from '../shared/mstarLogic.ts';
-import type { Language, MoodDef, MoodId } from '../shared/types.ts';
+import type { Language, MoodId } from '../shared/types.ts';
 import {
   formatResumeTime,
   getResumeProgressPct,
@@ -75,7 +70,8 @@ const HOME_COPY = {
     save: 'Hifadhi',
     nameError: 'Andika jina lako kwanza.',
     shareApp: 'Shiriki Mstar',
-    peopleCount: 'watu 5',
+    roomsEmptyTitle: 'Hakuna vyumba bado',
+    roomsEmptyBody: 'Tengeneza chumba cha kwanza ili uanze kutazama na kuzungumza.',
   },
   en: {
     vyumbaTitle: 'Rooms',
@@ -103,24 +99,10 @@ const HOME_COPY = {
     save: 'Save',
     nameError: 'Enter your name first.',
     shareApp: 'Share Mstar',
-    peopleCount: '5 people',
+    roomsEmptyTitle: 'No rooms yet',
+    roomsEmptyBody: 'Create the first room to start watching and chatting.',
   },
 } as const;
-
-function MoodIcon({ name }: { name: MoodDef['iconName'] }) {
-  switch (name) {
-    case 'heart':
-      return <Heart className="w-5 h-5 text-[#F2C15A]" strokeWidth={1.8} />;
-    case 'cloudMoon':
-      return <CloudMoon className="w-5 h-5 text-[#98B4E8]" strokeWidth={1.8} />;
-    case 'moon':
-      return <Moon className="w-5 h-5 text-[#B4A9E6]" strokeWidth={1.8} />;
-    case 'smile':
-      return <Smile className="w-5 h-5 text-[#EEB978]" strokeWidth={1.8} />;
-    case 'users':
-      return <Users className="w-5 h-5 text-[#88CDC0]" strokeWidth={1.8} />;
-  }
-}
 
 export function HomeScreen({
   lang,
@@ -245,8 +227,8 @@ export function HomeScreen({
             )}
           </form>
 
-          {/* Vyumba Vyangu (user-created rooms) */}
-          {userRooms.length > 0 && (
+          {/* Real rooms from Supabase rooms table only */}
+          {userRooms.length > 0 ? (
             <div
               data-testid="my-rooms-section"
               className="flex flex-col gap-2"
@@ -330,42 +312,23 @@ export function HomeScreen({
                 );
               })}
             </div>
-          )}
-
-          {/* Existing 5 Mood Rooms */}
-          <div className="flex flex-col gap-2.5">
-            {MOODS.map((mood) => (
+          ) : (
+            <div
+              data-testid="rooms-empty-state"
+              className="rounded-2xl bg-[#141F36] border border-white/8 p-5 text-center flex flex-col items-center gap-2"
+            >
+              <p className="text-sm font-semibold text-[#F4F1EA]">{copy.roomsEmptyTitle}</p>
+              <p className="text-xs text-[#9AA8C4] max-w-xs">{copy.roomsEmptyBody}</p>
               <button
-                key={mood.id}
                 type="button"
-                onClick={() => onOpenMoodRoom(mood.id)}
-                data-testid={`room-card-${mood.id}`}
-                className="group w-full min-h-[66px] px-4 py-3 rounded-2xl bg-[#141F36] hover:bg-[#1A2742] border border-white/8 hover:border-[#F2C15A]/50 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2C15A] cursor-pointer"
+                onClick={onOpenCreateRoom}
+                className="mt-1 min-h-[38px] px-4 rounded-xl bg-[#F2C15A] hover:bg-[#F7CE72] text-[#0B1221] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div
-                    className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
-                    style={{ backgroundColor: mood.accentTint }}
-                  >
-                    <MoodIcon name={mood.iconName} />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="block text-sm sm:text-base font-semibold text-[#F4F1EA] truncate">
-                      {mood.roomTitle[lang]}
-                    </span>
-                    <span className="block text-xs text-[#9AA8C4] truncate">
-                      {mood.label[lang]} · {copy.peopleCount}
-                    </span>
-                  </div>
-                </div>
-
-                <span className="flex items-center gap-1 text-xs font-semibold text-[#F2C15A] whitespace-nowrap shrink-0">
-                  <span>{copy.enter}</span>
-                  <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
-                </span>
+                <span>{copy.createRoomBtn}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
-            ))}
-          </div>
+            </div>
+          )}
         </section>
 
         {/* Right column: Movie & Profile */}

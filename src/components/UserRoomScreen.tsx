@@ -5,6 +5,7 @@ import {
   getCoverOption,
   mergeUniqueMessages,
   roomsService,
+  type RoomPresenceMember,
   type UserRoom,
   type UserRoomMessage,
 } from '../services/roomsService.ts';
@@ -15,6 +16,7 @@ interface UserRoomScreenProps {
   room: UserRoom;
   movie: MovieDef;
   lang: Language;
+  userId: string;
   displayName: string;
   onBack: () => void;
   onOpenMoviePicker: () => void;
@@ -29,11 +31,12 @@ const COPY = {
     publicTag: 'Wazi',
     privateTag: 'Binafsi',
     codeLabel: 'Code',
-    members: 'watu',
+    memberSingular: 'mtu',
+    memberPlural: 'watu',
     hostBadge: 'Mwenyeji',
     chatTitle: 'Gumzo la chumba',
     chatPlaceholder: 'Andika ujumbe…',
-    chatEmpty: 'Anzisha mazungumzo hapa.',
+    chatEmpty: 'Hakuna ujumbe bado. Anzisha mazungumzo hapa.',
     send: 'Tuma',
   },
   en: {
@@ -42,11 +45,12 @@ const COPY = {
     publicTag: 'Public',
     privateTag: 'Private',
     codeLabel: 'Code',
-    members: 'members',
+    memberSingular: 'member',
+    memberPlural: 'members',
     hostBadge: 'Host',
     chatTitle: 'Room chat',
     chatPlaceholder: 'Write a message…',
-    chatEmpty: 'Start chatting here.',
+    chatEmpty: 'No messages yet. Start chatting here.',
     send: 'Send',
   },
 } as const;
@@ -55,6 +59,7 @@ export function UserRoomScreen({
   room,
   movie,
   lang,
+  userId,
   displayName,
   onBack,
   onOpenMoviePicker,
@@ -63,9 +68,10 @@ export function UserRoomScreen({
 }: UserRoomScreenProps) {
   const copy = COPY[lang];
   const cover = getCoverOption(room.coverColor);
-  const [messages, setMessages] = useState<UserRoomMessage[]>(() =>
-    roomsService.readRoomMessages(room.id),
-  );
+  const [messages, setMessages] = useState<UserRoomMessage[]>([]);
+  const [presenceMembers, setPresenceMembers] = useState<RoomPresenceMember[]>(() => [
+    { id: userId, name: displayName, joinedAt: Date.now(), isSelf: true },
+  ]);
   const [draft, setDraft] = useState('');
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -102,7 +108,7 @@ export function UserRoomScreen({
 
   useEffect(() => {
     let cancelled = false;
-    setMessages(roomsService.readRoomMessages(room.id));
+    setMessages([]);
 
     void (async () => {
       const loaded = await roomsService.loadRoomMessages(room.id, displayName);
@@ -111,7 +117,7 @@ export function UserRoomScreen({
       }
     })();
 
-    const unsubscribe = roomsService.subscribeRoomMessages(
+    const unsubscribeMessages = roomsService.subscribeRoomMessages(
       room.id,
       (incoming) => {
         if (!cancelled) {
@@ -121,11 +127,22 @@ export function UserRoomScreen({
       displayName,
     );
 
+    const unsubscribePresence = roomsService.subscribeRoomPresence(
+      room.id,
+      { id: userId, name: displayName },
+      (nextMembers) => {
+        if (!cancelled) {
+          setPresenceMembers(nextMembers);
+        }
+      },
+    );
+
     return () => {
       cancelled = true;
-      unsubscribe();
+      unsubscribeMessages();
+      unsubscribePresence();
     };
-  }, [room.id, displayName]);
+  }, [room.id, userId, displayName]);
 
   useEffect(() => {
     scrollChatToBottom('smooth');
@@ -136,8 +153,13 @@ export function UserRoomScreen({
     const text = draft.trim();
     if (!text) return;
     setDraft('');
-    const saved = await roomsService.sendRoomMessage(room.id, displayName, text);
-    setMessages((prev) => mergeUniqueMessages(prev, saved));
+    try {
+      const saved = await roomsService.sendRoomMessage(room.id, displayName, text);
+      setMessages((prev) => mergeUniqueMessages(prev, saved));
+    } catch {
+      // Exact Supabase error is already logged and shown via toast; preserve draft so user can retry
+      setDraft(text);
+    }
   };
 
   return (
@@ -206,11 +228,13 @@ export function UserRoomScreen({
                   {copy.codeLabel}: {room.inviteCode}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 tabular-nums">
+              <span className="inline-flex items-center gap-1 tabular-nums" data-testid="user-room-member-count">
                 <Users className="w-3 h-3" />
-                {room.memberCount} {copy.members}
+                {presenceMembers.length} {presenceMembers.length === 1 ? copy.memberSingular : copy.memberPlural}
               </span>
-              <span className="text-[#F2C15A]/90">{copy.hostBadge}: {room.hostName}</span>
+              {room.hostName && (
+                <span className="text-[#F2C15A]/90">{copy.hostBadge}: {room.hostName}</span>
+              )}
             </div>
             {room.description && (
               <p
@@ -277,11 +301,20 @@ export function UserRoomScreen({
               <p className="text-xs text-[#9AA8C4] text-center py-6">{copy.chatEmpty}</p>
             ) : (
               messages.map((msg) => (
-                <div key={msg.id} className="flex flex-col items-end">
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${msg.isSelf ? 'items-end' : 'items-start'}`}
+                >
                   <div className="text-[11px] text-[#9AA8C4] mb-0.5">
                     <span className="font-medium text-[#E5E2DA]">{msg.senderName}</span> · {msg.timestamp}
                   </div>
-                  <p className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#F2C15A]/18 border border-[#F2C15A]/30 px-3 py-2 text-sm text-[#F4F1EA] break-words">
+                  <p
+                    className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm text-[#F4F1EA] break-words ${
+                      msg.isSelf
+                        ? 'rounded-tr-sm bg-[#F2C15A]/18 border border-[#F2C15A]/30'
+                        : 'rounded-tl-sm bg-[#0B1221]/85 border border-white/8'
+                    }`}
+                  >
                     {msg.text}
                   </p>
                 </div>

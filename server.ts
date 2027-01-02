@@ -5,7 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
-import { MOODS, MOVIES, ROOM_COMPANIONS, SEED_MESSAGES, AVATAR_TONES } from './src/shared/mstarData.ts';
+import { MOODS, MOVIES, AVATAR_TONES } from './src/shared/mstarData.ts';
 import {
   appendUniqueMessage,
   buildRoomRoster,
@@ -104,7 +104,7 @@ function getOrCreateMoodRoom(moodId: MoodId): InternalRoom {
     moodId: moodDef.id,
     isPrivate: false,
     movieId: moodDef.defaultMovieId,
-    messages: [...SEED_MESSAGES[moodDef.id]],
+    messages: [],
     clients: new Map(),
   };
   rooms.set(roomId, seeded);
@@ -122,24 +122,6 @@ function getOrCreatePrivateRoom(
   if (existing) return existing;
 
   const moodDef = MOODS.find((m) => m.id === moodId) ?? MOODS[0];
-  const welcomeMessage: ChatMessage = {
-    id: `priv-welcome-${roomId}`,
-    roomId,
-    senderId: 'comp-amani',
-    senderName: 'Mstar',
-    senderInitials: 'MS',
-    senderTone: '#2F4D7A',
-    senderIsPremium: true,
-    originalText: 'Welcome to your private night room. Share the room code with close friends.',
-    originalLang: 'en',
-    translations: {
-      sw: 'Karibu kwenye chumba chako binafsi cha usiku. Shiriki namba ya chumba na marafiki wa karibu.',
-      en: 'Welcome to your private night room. Share the room code with close friends.',
-    },
-    timestamp: formatShortClock(),
-    isSystem: true,
-  };
-
   const created: InternalRoom = {
     roomId,
     moodId: moodDef.id,
@@ -147,7 +129,7 @@ function getOrCreatePrivateRoom(
     privateName: privateName || moodDef.roomTitle.en,
     privateCode: privateCode || generateRoomCode(),
     movieId: movieId || moodDef.defaultMovieId,
-    messages: [welcomeMessage],
+    messages: [],
     clients: new Map(),
   };
   rooms.set(roomId, created);
@@ -155,11 +137,8 @@ function getOrCreatePrivateRoom(
 }
 
 function buildSnapshot(room: InternalRoom, currentUserId: string): RoomSnapshot {
-  const companions = room.isPrivate
-    ? []
-    : ROOM_COMPANIONS[room.moodId] ?? ROOM_COMPANIONS.lonely;
   const connectedList = Array.from(room.clients.values());
-  const members = buildRoomRoster(companions, connectedList, currentUserId, 5);
+  const members = buildRoomRoster([], connectedList, currentUserId, 50);
   return {
     roomId: room.roomId,
     moodId: room.moodId,
@@ -179,13 +158,10 @@ function sendJson(ws: WebSocket, payload: ServerToClientEvent): void {
 }
 
 function broadcastMembers(room: InternalRoom): void {
-  const companions = room.isPrivate
-    ? []
-    : ROOM_COMPANIONS[room.moodId] ?? ROOM_COMPANIONS.lonely;
   const connectedList = Array.from(room.clients.values());
 
   for (const [socket, member] of room.clients.entries()) {
-    const personalized = buildRoomRoster(companions, connectedList, member.id, 5);
+    const personalized = buildRoomRoster([], connectedList, member.id, 50);
     sendJson(socket, {
       type: 'room:members',
       roomId: room.roomId,

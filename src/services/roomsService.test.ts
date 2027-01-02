@@ -5,6 +5,7 @@ import {
   createRoomsService,
   generateSixDigitCode,
   isValidSixDigitCode,
+  mapPresenceStateToMembers,
   mapSupabaseMessageRow,
   mapSupabaseRoomRow,
   mergeUniqueMessages,
@@ -327,4 +328,42 @@ test('createRoom rejects names shorter than 2 characters', async () => {
       }),
     /ROOM_NAME_TOO_SHORT/,
   );
+});
+
+test('mapPresenceStateToMembers keeps count = 1 when alone and orders self first', () => {
+  const alone = mapPresenceStateToMembers({}, { id: 'u1', name: 'Mimi' });
+  assert.equal(alone.length, 1);
+  assert.equal(alone[0].id, 'u1');
+  assert.equal(alone[0].isSelf, true);
+
+  const two = mapPresenceStateToMembers(
+    {
+      u2: [{ id: 'u2', name: 'Rafiki', joinedAt: 100 }],
+      u1: [{ id: 'u1', name: 'Mimi', joinedAt: 200 }],
+    },
+    { id: 'u1', name: 'Mimi' },
+  );
+  assert.equal(two.length, 2);
+  assert.equal(two[0].id, 'u1');
+  assert.equal(two[1].id, 'u2');
+});
+
+test('loadRoomMessages and sendRoomMessage never fall back to localStorage on Supabase errors', async () => {
+  const fake = createFakeSupabase({ failMessage: 'messages table unavailable' });
+  const store = createMemoryStorage();
+  const errors: string[] = [];
+  const service = createRoomsService(store, {
+    supabase: fake.client,
+    onError: (msg) => errors.push(msg),
+  });
+
+  const msgs = await service.loadRoomMessages('sb-room-1', 'Mimi');
+  assert.deepEqual(msgs, []);
+  assert.equal(errors[0], 'messages table unavailable');
+
+  await assert.rejects(
+    () => service.sendRoomMessage('sb-room-1', 'Mimi', 'Hello'),
+    /messages table unavailable/,
+  );
+  assert.equal(store.getItem('mstar_user_room_msgs_sb-room-1'), null);
 });

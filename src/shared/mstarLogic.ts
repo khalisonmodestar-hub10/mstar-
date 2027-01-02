@@ -210,10 +210,10 @@ export function getMessageDisplayText(
 }
 
 export function buildRoomRoster(
-  companions: RoomMember[],
+  _companions: RoomMember[],
   connectedUsers: RoomMember[],
   currentUserId: string,
-  maxSize = 5,
+  maxSize = 50,
 ): RoomMember[] {
   const uniqueReal: RoomMember[] = [];
   const seenIds = new Set<string>();
@@ -228,22 +228,14 @@ export function buildRoomRoster(
     });
   }
 
-  // Keep current user first or visible in the capped roster
+  // Keep current user first so they are always visible
   uniqueReal.sort((a, b) => {
     if (a.isSelf) return -1;
     if (b.isSelf) return 1;
     return 0;
   });
 
-  const roster = uniqueReal.slice(0, maxSize);
-  for (const comp of companions) {
-    if (roster.length >= maxSize) break;
-    if (seenIds.has(comp.id)) continue;
-    seenIds.add(comp.id);
-    roster.push({ ...comp, isSelf: false, isCompanion: true });
-  }
-
-  return roster;
+  return uniqueReal.slice(0, maxSize);
 }
 
 export function appendUniqueMessage(

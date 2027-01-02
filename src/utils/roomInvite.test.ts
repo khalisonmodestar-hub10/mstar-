@@ -21,7 +21,7 @@ test('resolveRoomInvite maps /?room=mvua-dirishani and mood aliases directly', (
     moodId: 'thoughts',
     movieId: 'rooftop-rain',
   });
-  assert.deepEqual(resolveRoomInvite('bahari-ya-nyota'), {
+  assert.deepEqual(resolveRoomInvite('coastal-night'), {
     moodId: 'lonely',
     movieId: 'coastal-night',
   });

@@ -313,7 +313,7 @@ export function RoomScreen({
                   isKeyboardOpen ? 'hidden lg:block' : 'block'
                 }`}
               >
-                {mood.label[lang]} <span aria-hidden="true">·</span> {members.length} {copy.roomCapacitySuffix}
+                {mood.label[lang]} <span aria-hidden="true">·</span> {members.length} {members.length === 1 ? (lang === 'sw' ? 'mtu' : 'member') : (lang === 'sw' ? 'watu' : 'members')}
                 {privateCode ? (
                   <>
                     {' '}<span aria-hidden="true">·</span> {copy.privateCodeLabel}:{' '}
@@ -392,7 +392,7 @@ export function RoomScreen({
                   <span>{copy.roomMembersTitle}</span>
                 </div>
                 <span className="text-xs text-[#9AA8C4] tabular-nums">
-                  {members.length} {copy.roomCapacitySuffix}
+                  {members.length}
                 </span>
               </div>
 

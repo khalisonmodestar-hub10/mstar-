@@ -6,7 +6,7 @@ export interface RoomInviteTarget {
 }
 
 const MOOD_DEFAULT_SLUG: Record<MoodId, string> = {
-  lonely: 'bahari-ya-nyota',
+  lonely: 'coastal-night',
   thoughts: 'mvua-dirishani',
   sleep: 'treni-ya-usiku',
   laugh: 'moto-wa-jioni',
@@ -20,24 +20,19 @@ const SLUG_TO_TARGET: Record<string, RoomInviteTarget> = {
   sleep: { moodId: 'sleep', movieId: 'midnight-train' },
   laugh: { moodId: 'laugh', movieId: 'campfire-stories' },
   friends: { moodId: 'friends', movieId: 'coastal-night' },
-  // Swahili room / movie slugs
-  'bahari-ya-nyota': { moodId: 'lonely', movieId: 'coastal-night' },
-  'chumba-cha-utulivu': { moodId: 'lonely', movieId: 'coastal-night' },
+  // Movie slugs
   'coastal-night': { moodId: 'lonely', movieId: 'coastal-night' },
   'mvua-dirishani': { moodId: 'thoughts', movieId: 'rooftop-rain' },
-  'chumba-cha-kutua-moyo': { moodId: 'thoughts', movieId: 'rooftop-rain' },
   'rooftop-rain': { moodId: 'thoughts', movieId: 'rooftop-rain' },
   'treni-ya-usiku': { moodId: 'sleep', movieId: 'midnight-train' },
-  'chumba-cha-usiku-mrefu': { moodId: 'sleep', movieId: 'midnight-train' },
   'midnight-train': { moodId: 'sleep', movieId: 'midnight-train' },
   'moto-wa-jioni': { moodId: 'laugh', movieId: 'campfire-stories' },
-  'chumba-cha-tabasamu': { moodId: 'laugh', movieId: 'campfire-stories' },
   'campfire-stories': { moodId: 'laugh', movieId: 'campfire-stories' },
   'chumba-cha-marafiki': { moodId: 'friends', movieId: 'coastal-night' },
 };
 
 const MOVIE_TO_SLUG: Record<string, string> = {
-  'coastal-night': 'bahari-ya-nyota',
+  'coastal-night': 'coastal-night',
   'rooftop-rain': 'mvua-dirishani',
   'campfire-stories': 'moto-wa-jioni',
   'midnight-train': 'treni-ya-usiku',
@@ -62,7 +57,7 @@ export function getRoomSlug(moodId: MoodId, movieId?: string): string {
 
 export function buildRoomInviteUrl(origin: string, slug: string): string {
   const base = origin.endsWith('/') ? origin.slice(0, -1) : origin;
-  const cleanSlug = normalizeRoomSlug(slug) || 'bahari-ya-nyota';
+  const cleanSlug = normalizeRoomSlug(slug) || 'room';
   return `${base}/?room=${encodeURIComponent(cleanSlug)}`;
 }
 
