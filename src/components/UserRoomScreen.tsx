@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Globe, Lock, Send, Share2, Users } from 'lucide-react';
+import { useMobileKeyboardViewport } from '../hooks/useMobileKeyboardViewport.ts';
 import {
   getCoverOption,
   mergeUniqueMessages,
@@ -66,7 +67,38 @@ export function UserRoomScreen({
     roomsService.readRoomMessages(room.id),
   );
   const [draft, setDraft] = useState('');
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    if (behavior === 'smooth' && typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
+
+  const {
+    isMobileLayout,
+    isKeyboardOpen,
+    viewportHeight,
+    mobileShellStyle,
+    setInputFocused,
+  } = useMobileKeyboardViewport({
+    onKeyboardOpened: () => {
+      scrollChatToBottom('auto');
+    },
+  });
+
+  // Ensure latest message stays in view after the shrunk container height commits
+  useEffect(() => {
+    if (!isMobileLayout) return;
+    if (isKeyboardOpen) {
+      window.scrollTo(0, 0);
+      scrollChatToBottom('auto');
+    }
+  }, [isMobileLayout, isKeyboardOpen, viewportHeight, scrollChatToBottom]);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,8 +128,8 @@ export function UserRoomScreen({
   }, [room.id, displayName]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length]);
+    scrollChatToBottom('smooth');
+  }, [messages.length, scrollChatToBottom]);
 
   const handleSend = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -110,20 +142,32 @@ export function UserRoomScreen({
 
   return (
     <div
+      style={mobileShellStyle}
       data-testid="user-room-screen"
-      className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-24 lg:pb-10"
+      data-keyboard-open={isKeyboardOpen ? 'true' : 'false'}
+      className={`fixed inset-x-0 z-40 h-[100dvh] flex flex-col bg-[#0B1221] overflow-hidden px-3 lg:static lg:inset-auto lg:z-auto lg:h-auto lg:overflow-visible lg:block lg:max-w-6xl lg:mx-auto lg:px-8 lg:pt-4 lg:pb-10 ${
+        isKeyboardOpen
+          ? 'pt-[max(0.25rem,env(safe-area-inset-top))] pb-[max(0.25rem,env(safe-area-inset-bottom))]'
+          : 'pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+      }`}
     >
       {/* Room Header with cover color accent */}
       <div
-        className="rounded-2xl border border-white/10 p-3.5 sm:p-4 mb-4 flex items-center justify-between gap-3"
+        className={`shrink-0 rounded-2xl border border-white/10 flex items-center justify-between gap-2.5 lg:p-4 lg:mb-4 ${
+          isKeyboardOpen ? 'px-2.5 py-1.5 mb-1.5' : 'p-3 sm:p-3.5 mb-2'
+        }`}
         style={{ background: cover.gradient }}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onBack}
             aria-label={copy.back}
-            className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#0B1221]/65 hover:bg-[#0B1221]/85 border border-white/12 text-[#F4F1EA] flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className={`rounded-xl bg-[#0B1221]/65 hover:bg-[#0B1221]/85 border border-white/12 text-[#F4F1EA] flex items-center gap-1.5 shrink-0 cursor-pointer ${
+              isKeyboardOpen
+                ? 'min-h-[34px] px-2 lg:min-h-[38px] lg:px-3'
+                : 'min-h-[38px] px-2.5 sm:px-3'
+            }`}
           >
             <ArrowLeft className="w-4 h-4" />
             <span className="text-xs font-medium hidden sm:inline">{copy.back}</span>
@@ -131,7 +175,11 @@ export function UserRoomScreen({
 
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="font-display text-lg sm:text-xl font-semibold text-[#F4F1EA] truncate">
+              <h1
+                className={`font-display font-semibold text-[#F4F1EA] truncate ${
+                  isKeyboardOpen ? 'text-base lg:text-xl' : 'text-lg sm:text-xl'
+                }`}
+              >
                 {room.name}
               </h1>
               <span
@@ -140,7 +188,11 @@ export function UserRoomScreen({
                 aria-hidden="true"
               />
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#E5E2DA]/85 mt-0.5">
+            <div
+              className={`flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#E5E2DA]/85 mt-0.5 ${
+                isKeyboardOpen ? 'hidden lg:flex' : 'flex'
+              }`}
+            >
               <span className="inline-flex items-center gap-1">
                 {room.privacy === 'private' ? (
                   <Lock className="w-3 h-3 text-[#F2C15A]" />
@@ -161,7 +213,13 @@ export function UserRoomScreen({
               <span className="text-[#F2C15A]/90">{copy.hostBadge}: {room.hostName}</span>
             </div>
             {room.description && (
-              <p className="text-xs text-[#E5E2DA]/75 truncate mt-0.5">{room.description}</p>
+              <p
+                className={`text-xs text-[#E5E2DA]/75 truncate mt-0.5 ${
+                  isKeyboardOpen ? 'hidden lg:block' : 'block'
+                }`}
+              >
+                {room.description}
+              </p>
             )}
           </div>
         </div>
@@ -171,21 +229,26 @@ export function UserRoomScreen({
           onClick={() => onShareRoom(room)}
           data-testid="user-room-share-button"
           aria-label={copy.share}
-          className="min-h-[38px] px-3 rounded-xl bg-[#0B1221]/65 hover:bg-[#0B1221]/85 border border-white/12 text-xs font-semibold text-[#F4F1EA] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          className={`rounded-xl bg-[#0B1221]/65 hover:bg-[#0B1221]/85 border border-white/12 text-xs font-semibold text-[#F4F1EA] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            isKeyboardOpen
+              ? 'min-h-[34px] px-2.5 lg:min-h-[38px] lg:px-3'
+              : 'min-h-[38px] px-3'
+          }`}
         >
           <Share2 className="w-3.5 h-3.5 text-[#F2C15A]" />
           <span className="hidden sm:inline">{copy.share}</span>
         </button>
       </div>
 
-      {/* Main Grid: MoviePlayer (with host play/pause + reactions + file picker) & Chat */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
-        <div className="lg:col-span-7">
+      {/* Main Layout: viewport-fitted flex column on mobile (sticky player -> shrinking chat), 2-column desktop */}
+      <div className="flex-1 min-h-0 flex flex-col gap-2 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+        <div className="sticky top-0 lg:top-[68px] z-30 shrink-0 bg-[#0B1221] lg:col-span-7">
           <MoviePlayer
             movie={movie}
             lang={lang}
             isPremium={false}
             onOpenPicker={onOpenMoviePicker}
+            compact={isMobileLayout && isKeyboardOpen}
             showHostControls
             onWatchProgress={onWatchProgress}
           />
@@ -193,17 +256,22 @@ export function UserRoomScreen({
 
         <section
           aria-label={copy.chatTitle}
-          className="lg:col-span-5 rounded-2xl bg-[#141F36] border border-white/8 flex flex-col h-[360px] lg:h-[460px] overflow-hidden"
+          className="flex-1 min-h-0 lg:flex-none lg:col-span-5 rounded-2xl bg-[#141F36] border border-white/8 flex flex-col lg:h-[460px] overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-white/8 shrink-0">
+          <div
+            className={`shrink-0 border-b border-white/8 ${
+              isKeyboardOpen ? 'hidden lg:block px-4 py-3' : 'px-3.5 py-2.5 lg:px-4 lg:py-3'
+            }`}
+          >
             <h2 className="font-display text-base font-semibold text-[#F4F1EA]">
               {copy.chatTitle}
             </h2>
           </div>
 
           <div
+            ref={chatScrollRef}
             data-testid="user-room-messages"
-            className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5 mstar-scroll"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 lg:p-3.5 space-y-2.5 mstar-scroll"
           >
             {messages.length === 0 ? (
               <p className="text-xs text-[#9AA8C4] text-center py-6">{copy.chatEmpty}</p>
@@ -219,16 +287,25 @@ export function UserRoomScreen({
                 </div>
               ))
             )}
-            <div ref={endRef} />
           </div>
 
           <form
             onSubmit={handleSend}
-            className="shrink-0 p-2.5 border-t border-white/8 bg-[#101A30] flex items-center gap-2"
+            className="shrink-0 p-2 lg:p-2.5 border-t border-white/8 bg-[#101A30] flex items-center gap-2"
           >
             <input
               type="text"
               value={draft}
+              onFocus={() => {
+                setInputFocused(true);
+                window.requestAnimationFrame(() => {
+                  if (isMobileLayout) window.scrollTo(0, 0);
+                  scrollChatToBottom('auto');
+                });
+              }}
+              onBlur={() => {
+                setInputFocused(false);
+              }}
               onChange={(e) => setDraft(e.target.value)}
               placeholder={copy.chatPlaceholder}
               maxLength={300}

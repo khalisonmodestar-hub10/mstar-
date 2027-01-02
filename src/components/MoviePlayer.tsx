@@ -511,13 +511,9 @@ export function MoviePlayer({
         </form>
       )}
 
-      {/* Real Video / YouTube Playback Surface (stays mounted in same DOM slot across keyboard open/close) */}
+      {/* Real Video / YouTube Playback Surface (stays mounted at full aspect-video across keyboard open/close) */}
       <div
-        className={`relative w-full bg-[#060A14] overflow-hidden transition-[height] duration-150 ${
-          compact
-            ? 'h-[112px] lg:h-auto lg:aspect-[16/9] lg:max-h-[340px]'
-            : 'aspect-[16/9] lg:max-h-[340px]'
-        }`}
+        className="relative w-full shrink-0 aspect-video lg:max-h-[340px] bg-[#060A14] overflow-hidden"
         data-testid="movie-surface"
       >
         {media.kind === 'youtube' ? (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Languages, ScrollText, Send, Share2, Users } from 'lucide-react';
 import { MOVIES, UI_COPY } from '../shared/mstarData.ts';
 import {
@@ -13,10 +13,10 @@ import type {
   MovieDef,
   RoomMember,
 } from '../shared/types.ts';
+import { useMobileKeyboardViewport } from '../hooks/useMobileKeyboardViewport.ts';
 import {
   MAX_LOG_ENTRIES,
   appendLogEntry,
-  detectKeyboardTransition,
   type LogCategory,
   type RoomLogEntry,
 } from '../utils/roomLogger.ts';
@@ -92,26 +92,23 @@ export function RoomScreen({
   const [draftError, setDraftError] = useState('');
   const [logOpen, setLogOpen] = useState(false);
   const [logEntries, setLogEntries] = useState<RoomLogEntry[]>([]);
-  const [isMobileLayout, setIsMobileLayout] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1024 : true,
-  );
-  const [viewportMetrics, setViewportMetrics] = useState<{
-    height: number | null;
-    offsetTop: number;
-  }>({ height: null, offsetTop: 0 });
-  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const logIdRef = useRef(1);
-  const inputFocusedRef = useRef(false);
-  const baselineHeightRef = useRef<number>(0);
-  const prevHeightRef = useRef<number>(0);
-  const prevWidthRef = useRef<number>(0);
-  const keyboardOpenRef = useRef(false);
   const prevMembersRef = useRef<Map<string, RoomMember> | null>(null);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
   const recentlySentTextsRef = useRef<string[]>([]);
   const roomCode = privateCode || mood.id;
+
+  const scrollChatToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    if (behavior === 'smooth' && typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
 
   const appendLog = useCallback(
     (category: LogCategory, message: string) => {
@@ -145,100 +142,29 @@ export function RoomScreen({
     onExitOwner?.();
   }, [onExitOwner]);
 
-  // Track mobile (< 1024px) breakpoint cleanly so desktop layout never receives mobile viewport styles
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mql = window.matchMedia('(max-width: 1023px)');
-    const sync = () => setIsMobileLayout(mql.matches);
-    sync();
-    mql.addEventListener('change', sync);
-    return () => mql.removeEventListener('change', sync);
-  }, []);
+  const {
+    isMobileLayout,
+    isKeyboardOpen,
+    viewportHeight,
+    mobileShellStyle,
+    setInputFocused,
+  } = useMobileKeyboardViewport({
+    onTransition: ({ logMessage }) => {
+      if (logMessage) appendLog('keyboard', logMessage);
+    },
+    onKeyboardOpened: () => {
+      scrollChatToBottom('auto');
+    },
+  });
 
-  // Prevent background document scroll while inside the fixed mobile room view
+  // Ensure latest message stays in view after the shrunk container height commits
   useEffect(() => {
     if (!isMobileLayout) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isMobileLayout]);
-
-  // Monitor visualViewport API (with 100dvh CSS fallback) for Android keyboard open/close
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const vv = window.visualViewport;
-
-    const getWidth = () => Math.round(vv ? vv.width : window.innerWidth);
-    const getHeight = () => Math.round(vv ? vv.height : window.innerHeight);
-    const getOffsetTop = () => Math.round(vv ? vv.offsetTop : 0);
-
-    const initWidth = getWidth();
-    const initHeight = getHeight();
-    prevWidthRef.current = initWidth;
-    prevHeightRef.current = initHeight;
-    baselineHeightRef.current = initHeight;
-    setViewportMetrics({ height: initHeight, offsetTop: getOffsetTop() });
-
-    const handleViewportUpdate = () => {
-      const nextWidth = getWidth();
-      const nextHeight = getHeight();
-      const nextOffsetTop = getOffsetTop();
-      const prevHeight = prevHeightRef.current;
-
-      // Orientation change or desktop window width resize resets the baseline height
-      if (Math.abs(nextWidth - prevWidthRef.current) > 80) {
-        prevWidthRef.current = nextWidth;
-        baselineHeightRef.current = nextHeight;
-        prevHeightRef.current = nextHeight;
-        keyboardOpenRef.current = false;
-        setIsKeyboardOpen(false);
-        setViewportMetrics({ height: nextHeight, offsetTop: nextOffsetTop });
-        return;
-      }
-
-      const result = detectKeyboardTransition({
-        baselineHeight: baselineHeightRef.current,
-        prevHeight,
-        nextHeight,
-        wasOpen: keyboardOpenRef.current,
-        isInputFocused: inputFocusedRef.current,
-      });
-
-      baselineHeightRef.current = result.nextBaselineHeight;
-      prevHeightRef.current = nextHeight;
-      setViewportMetrics({ height: nextHeight, offsetTop: nextOffsetTop });
-
-      if (result.isOpen !== keyboardOpenRef.current) {
-        keyboardOpenRef.current = result.isOpen;
-        setIsKeyboardOpen(result.isOpen);
-      }
-
-      if (result.logMessage) {
-        appendLog('keyboard', result.logMessage);
-        if (result.event === 'opened') {
-          window.requestAnimationFrame(() => {
-            messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
-          });
-        }
-      }
-    };
-
-    if (vv) {
-      vv.addEventListener('resize', handleViewportUpdate);
-      vv.addEventListener('scroll', handleViewportUpdate);
+    if (isKeyboardOpen) {
+      window.scrollTo(0, 0);
+      scrollChatToBottom('auto');
     }
-    window.addEventListener('resize', handleViewportUpdate);
-
-    return () => {
-      if (vv) {
-        vv.removeEventListener('resize', handleViewportUpdate);
-        vv.removeEventListener('scroll', handleViewportUpdate);
-      }
-      window.removeEventListener('resize', handleViewportUpdate);
-    };
-  }, [appendLog]);
+  }, [isMobileLayout, isKeyboardOpen, viewportHeight, scrollChatToBottom]);
 
   // Log room code on join / switch (owner mode only)
   useEffect(() => {
@@ -323,8 +249,8 @@ export function RoomScreen({
   }, [isOwner, messages, currentUserId, appendLog]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length]);
+    scrollChatToBottom('smooth');
+  }, [messages.length, scrollChatToBottom]);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -342,21 +268,17 @@ export function RoomScreen({
 
   const title = isPrivate && privateName ? privateName : mood.roomTitle[lang];
 
-  const mobileShellStyle = useMemo<React.CSSProperties | undefined>(() => {
-    if (!isMobileLayout) return undefined;
-    return {
-      height: viewportMetrics.height ? `${viewportMetrics.height}px` : '100dvh',
-      top: `${viewportMetrics.offsetTop}px`,
-    };
-  }, [isMobileLayout, viewportMetrics.height, viewportMetrics.offsetTop]);
-
   return (
     <>
       <div
         style={mobileShellStyle}
         data-testid="room-screen-shell"
         data-keyboard-open={isKeyboardOpen ? 'true' : 'false'}
-        className="fixed inset-x-0 z-40 h-[100dvh] flex flex-col bg-[#0B1221] overflow-hidden px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:static lg:inset-auto lg:z-auto lg:h-auto lg:overflow-visible lg:block lg:max-w-6xl lg:mx-auto lg:px-8 lg:pt-4 lg:pb-10"
+        className={`fixed inset-x-0 z-40 h-[100dvh] flex flex-col bg-[#0B1221] overflow-hidden px-3 lg:static lg:inset-auto lg:z-auto lg:h-auto lg:overflow-visible lg:block lg:max-w-6xl lg:mx-auto lg:px-8 lg:pt-4 lg:pb-10 ${
+          isKeyboardOpen
+            ? 'pt-[max(0.25rem,env(safe-area-inset-top))] pb-[max(0.25rem,env(safe-area-inset-bottom))]'
+            : 'pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+        }`}
       >
         {/* Compact Room Subheader */}
         <div
@@ -622,7 +544,8 @@ export function RoomScreen({
 
             {/* Messages Scroll Area */}
             <div
-              className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 lg:px-4 lg:py-4 space-y-2.5 lg:space-y-4 mstar-scroll"
+              ref={chatScrollRef}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-2.5 lg:px-4 lg:py-4 space-y-2.5 lg:space-y-4 mstar-scroll"
               data-testid="chat-messages"
             >
               {messages.length === 0 ? (
@@ -700,7 +623,7 @@ export function RoomScreen({
                   );
                 })
               )}
-              <div ref={messagesEndRef} />
+              <div aria-hidden="true" />
             </div>
 
             {/* Chat Composer pinned directly above keyboard */}
@@ -717,13 +640,14 @@ export function RoomScreen({
                   type="text"
                   value={draft}
                   onFocus={() => {
-                    inputFocusedRef.current = true;
+                    setInputFocused(true);
                     window.requestAnimationFrame(() => {
-                      messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+                      if (isMobileLayout) window.scrollTo(0, 0);
+                      scrollChatToBottom('auto');
                     });
                   }}
                   onBlur={() => {
-                    inputFocusedRef.current = false;
+                    setInputFocused(false);
                   }}
                   onChange={(e) => {
                     setDraft(e.target.value);
