@@ -96,8 +96,14 @@ export function CreateUserRoomModal({
       setCoverColor(ROOM_COVER_COLORS[0].id);
       setPrivacy('public');
       onClose();
-    } catch {
-      setError(copy.errName);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message === 'ROOM_NAME_TOO_SHORT'
+          ? copy.errName
+          : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string' && (err as { message: string }).message.trim()
+            ? (err as { message: string }).message.trim()
+            : copy.errName;
+      setError(message);
     } finally {
       setSubmitting(false);
     }

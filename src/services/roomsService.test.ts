@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  SUPABASE_ERROR_MESSAGE_SW,
-  USER_ROOMS_STORAGE_KEY,
   createRoomsService,
   generateSixDigitCode,
   isValidSixDigitCode,
@@ -28,12 +26,15 @@ function createMemoryStorage(): StorageLike {
   };
 }
 
-function createFakeSupabase(options?: { fail?: boolean }) {
+function createFakeSupabase(options?: { failMessage?: string }) {
   const rooms: SupabaseRoomRow[] = [];
   const messages: SupabaseMessageRow[] = [];
+  const insertedRoomPayloads: Record<string, unknown>[] = [];
   let seq = 1;
   let realtimeHandler: ((payload: { new: SupabaseMessageRow }) => void) | null = null;
   let removedChannels = 0;
+
+  const failError = options?.failMessage ? { message: options.failMessage } : null;
 
   const client = {
     from(table: string) {
@@ -43,8 +44,8 @@ function createFakeSupabase(options?: { fail?: boolean }) {
             const filters: Array<[string, unknown]> = [];
             const query = {
               order(_col: string, opts?: { ascending?: boolean }) {
-                if (options?.fail) {
-                  return Promise.resolve({ data: null, error: new Error('network down') });
+                if (failError) {
+                  return Promise.resolve({ data: null, error: failError });
                 }
                 const asc = Boolean(opts?.ascending);
                 const sorted = [...rooms].sort((a, b) => {
@@ -62,8 +63,8 @@ function createFakeSupabase(options?: { fail?: boolean }) {
                 return query;
               },
               maybeSingle() {
-                if (options?.fail) {
-                  return Promise.resolve({ data: null, error: new Error('network down') });
+                if (failError) {
+                  return Promise.resolve({ data: null, error: failError });
                 }
                 const found = rooms.find((r) =>
                   filters.every(([k, v]) => String((r as unknown as Record<string, unknown>)[k]) === String(v)),
@@ -73,22 +74,20 @@ function createFakeSupabase(options?: { fail?: boolean }) {
             };
             return query;
           },
-          insert(payload: Partial<SupabaseRoomRow>) {
+          insert(payload: Record<string, unknown>) {
+            insertedRoomPayloads.push(payload);
             return {
               select() {
                 return {
                   single() {
-                    if (options?.fail) {
-                      return Promise.resolve({ data: null, error: new Error('network down') });
+                    if (failError) {
+                      return Promise.resolve({ data: null, error: failError });
                     }
                     const row: SupabaseRoomRow = {
                       id: `sb-room-${seq++}`,
                       name: String(payload.name ?? ''),
-                      description: payload.description ?? '',
-                      color: payload.color ?? 'midnight-gold',
-                      is_private: Boolean(payload.is_private),
-                      invite_code: payload.invite_code ?? null,
-                      host_name: payload.host_name ?? 'Host',
+                      description: (payload.description as string | null) ?? '',
+                      video_url: (payload.video_url as string | null) ?? null,
                       created_at: new Date(1700000000000 + seq * 1000).toISOString(),
                     };
                     rooms.push(row);
@@ -101,8 +100,8 @@ function createFakeSupabase(options?: { fail?: boolean }) {
           delete() {
             return {
               eq(col: string, val: unknown) {
-                if (options?.fail) {
-                  return Promise.resolve({ error: new Error('network down') });
+                if (failError) {
+                  return Promise.resolve({ error: failError });
                 }
                 const idx = rooms.findIndex(
                   (r) => String((r as unknown as Record<string, unknown>)[col]) === String(val),
@@ -115,7 +114,6 @@ function createFakeSupabase(options?: { fail?: boolean }) {
         };
       }
 
-      // messages table
       return {
         select() {
           const filters: Array<[string, unknown]> = [];
@@ -125,8 +123,8 @@ function createFakeSupabase(options?: { fail?: boolean }) {
               return query;
             },
             order() {
-              if (options?.fail) {
-                return Promise.resolve({ data: null, error: new Error('network down') });
+              if (failError) {
+                return Promise.resolve({ data: null, error: failError });
               }
               const matched = messages.filter((m) =>
                 filters.every(([k, v]) => String((m as unknown as Record<string, unknown>)[k]) === String(v)),
@@ -141,8 +139,8 @@ function createFakeSupabase(options?: { fail?: boolean }) {
             select() {
               return {
                 single() {
-                  if (options?.fail) {
-                    return Promise.resolve({ data: null, error: new Error('network down') });
+                  if (failError) {
+                    return Promise.resolve({ data: null, error: failError });
                   }
                   const row: SupabaseMessageRow = {
                     id: `sb-msg-${seq++}`,
@@ -182,6 +180,7 @@ function createFakeSupabase(options?: { fail?: boolean }) {
     client,
     rooms,
     messages,
+    insertedRoomPayloads,
     emitRealtimeInsert(row: SupabaseMessageRow) {
       messages.push(row);
       realtimeHandler?.({ new: row });
@@ -203,125 +202,8 @@ test('generateSixDigitCode produces valid 6-digit invite codes', () => {
   assert.equal(isValidSixDigitCode('12a456'), false);
 });
 
-test('localStorage fallback works when Supabase client is unavailable', async () => {
-  const store = createMemoryStorage();
-  const service = createRoomsService(store, { supabase: null });
-
-  const pub = await service.createRoom({
-    name: 'Usiku wa Jazz',
-    description: 'Filamu tulivu pamoja',
-    coverColor: 'ocean-blue',
-    privacy: 'public',
-    hostName: 'Amina',
-  });
-  assert.equal(pub.privacy, 'public');
-  assert.equal(pub.inviteCode, undefined);
-
-  const priv = await service.createRoom({
-    name: 'Chumba cha Siri',
-    description: 'Marafiki tu',
-    coverColor: 'twilight-plum',
-    privacy: 'private',
-    hostName: 'Baraka',
-  });
-  assert.equal(priv.privacy, 'private');
-  assert.ok(priv.inviteCode && isValidSixDigitCode(priv.inviteCode));
-
-  const listed = await service.listRooms();
-  assert.equal(listed.length, 2);
-
-  assert.equal((await service.joinRoom(priv.inviteCode!))?.id, priv.id);
-  assert.equal((await service.joinRoom(pub.id))?.id, pub.id);
-  assert.equal(await service.joinRoom('000000'), null);
-
-  assert.equal(await service.deleteRoom(pub.id), true);
-  assert.equal(await service.deleteRoom('non-existent'), false);
-  assert.equal((await service.listRooms()).length, 1);
-
-  store.setItem(USER_ROOMS_STORAGE_KEY, '{bad-json');
-  assert.deepEqual(await service.listRooms(), []);
-});
-
-test('Supabase rooms & messages sync, enforce invite_code privacy, and support realtime inserts', async () => {
+test('createRoom inserts only name, description, and video_url into Supabase rooms table', async () => {
   const fake = createFakeSupabase();
-  // Seed a foreign private room created on another phone
-  fake.rooms.push({
-    id: 'foreign-priv',
-    name: 'Siri ya Rafiki',
-    description: 'Code required',
-    color: 'warm-ember',
-    is_private: true,
-    invite_code: '654321',
-    host_name: 'Neema',
-    created_at: new Date(1700000000000).toISOString(),
-  });
-
-  const store = createMemoryStorage();
-  const errors: string[] = [];
-  const service = createRoomsService(store, {
-    supabase: fake.client,
-    onError: (msg) => errors.push(msg),
-  });
-
-  const createdPub = await service.createRoom({
-    name: 'Sinema ya Wote',
-    description: 'Karibuni nyote',
-    coverColor: 'ocean-blue',
-    privacy: 'public',
-    hostName: 'Baraka',
-  });
-  assert.equal(createdPub.id, 'sb-room-1');
-
-  // Foreign private room must NOT appear in listRooms before invite_code unlock
-  const beforeUnlock = await service.listRooms();
-  assert.deepEqual(beforeUnlock.map((r) => r.id), ['sb-room-1']);
-
-  // Cannot open foreign private room by raw ID alone
-  assert.equal(await service.joinRoom('foreign-priv'), null);
-  // Wrong code rejected
-  assert.equal(await service.joinRoom('111111'), null);
-  // Correct 6-digit invite code unlocks it
-  const unlocked = await service.joinRoom('654321');
-  assert.equal(unlocked?.id, 'foreign-priv');
-
-  // Now newest-first list includes both public and unlocked private room
-  const afterUnlock = await service.listRooms();
-  assert.deepEqual(afterUnlock.map((r) => r.id), ['sb-room-1', 'foreign-priv']);
-
-  // Chat: send, load, and realtime insert
-  const receivedRealtime: string[] = [];
-  const unsub = service.subscribeRoomMessages(
-    createdPub.id,
-    (msg) => receivedRealtime.push(msg.text),
-    'Baraka',
-  );
-
-  const sent = await service.sendRoomMessage(createdPub.id, 'Baraka', 'Karibuni!');
-  assert.equal(sent.senderName, 'Baraka');
-  assert.equal(sent.text, 'Karibuni!');
-
-  fake.emitRealtimeInsert({
-    id: 'sb-rt-99',
-    room_id: createdPub.id,
-    sender: 'Amina',
-    text: 'Asante sana!',
-    created_at: new Date(1700000090000).toISOString(),
-  });
-  assert.deepEqual(receivedRealtime, ['Asante sana!']);
-
-  const loadedMsgs = await service.loadRoomMessages(createdPub.id, 'Baraka');
-  assert.equal(loadedMsgs.length, 2);
-  unsub();
-  assert.equal(fake.getRemovedChannels(), 1);
-
-  // Delete room removes from Supabase
-  assert.equal(await service.deleteRoom(createdPub.id), true);
-  assert.equal(fake.rooms.some((r) => r.id === createdPub.id), false);
-  assert.equal(errors.length, 0);
-});
-
-test('Supabase failures emit exact Swahili message and fall back to localStorage safely', async () => {
-  const fake = createFakeSupabase({ fail: true });
   const store = createMemoryStorage();
   const errors: string[] = [];
   const service = createRoomsService(store, {
@@ -330,26 +212,87 @@ test('Supabase failures emit exact Swahili message and fall back to localStorage
   });
 
   const created = await service.createRoom({
-    name: 'Chumba cha Offline',
-    coverColor: 'midnight-gold',
+    name: 'Sinema ya Wote',
+    description: 'Karibuni nyote',
+    videoUrl: 'https://example.com/movie.mp4',
+    coverColor: 'ocean-blue',
     privacy: 'public',
     hostName: 'Baraka',
   });
-  assert.ok(created.id.startsWith('uroom-'));
-  assert.equal(errors[0], SUPABASE_ERROR_MESSAGE_SW);
-  assert.equal(SUPABASE_ERROR_MESSAGE_SW, 'Mtandao umeshindwa');
+
+  assert.deepEqual(Object.keys(fake.insertedRoomPayloads[0]).sort(), [
+    'description',
+    'name',
+    'video_url',
+  ]);
+  assert.equal(created.id, 'sb-room-1');
+  assert.equal(created.videoUrl, 'https://example.com/movie.mp4');
 
   const listed = await service.listRooms();
   assert.equal(listed.length, 1);
-  assert.equal(listed[0].id, created.id);
+  assert.equal(listed[0].id, 'sb-room-1');
 
-  const msg = await service.sendRoomMessage(created.id, 'Baraka', 'Salama');
-  assert.equal(msg.text, 'Salama');
-  const loaded = await service.loadRoomMessages(created.id, 'Baraka');
-  assert.equal(loaded.length, 1);
-  assert.equal(loaded[0].text, 'Salama');
-  assert.ok(errors.length >= 4);
-  assert.ok(errors.every((e) => e === 'Mtandao umeshindwa'));
+  // Chat: send, load, and realtime insert
+  const receivedRealtime: string[] = [];
+  const unsub = service.subscribeRoomMessages(
+    created.id,
+    (msg) => receivedRealtime.push(msg.text),
+    'Baraka',
+  );
+  await service.sendRoomMessage(created.id, 'Baraka', 'Karibuni!');
+  fake.emitRealtimeInsert({
+    id: 'sb-rt-99',
+    room_id: created.id,
+    sender: 'Amina',
+    text: 'Asante sana!',
+    created_at: new Date(1700000090000).toISOString(),
+  });
+  assert.deepEqual(receivedRealtime, ['Asante sana!']);
+  assert.equal((await service.loadRoomMessages(created.id, 'Baraka')).length, 2);
+  unsub();
+  assert.equal(fake.getRemovedChannels(), 1);
+
+  assert.equal(await service.deleteRoom(created.id), true);
+  assert.equal((await service.listRooms()).length, 0);
+  assert.equal(errors.length, 0);
+});
+
+test('createRoom and listRooms never silently fall back to localStorage and emit exact error.message', async () => {
+  const fake = createFakeSupabase({
+    failMessage: "Could not find the 'video_url' column of 'rooms' in the schema cache",
+  });
+  const store = createMemoryStorage();
+  const errors: string[] = [];
+  const service = createRoomsService(store, {
+    supabase: fake.client,
+    onError: (msg) => errors.push(msg),
+  });
+
+  await assert.rejects(
+    () =>
+      service.createRoom({
+        name: 'Chumba Kifailure',
+        coverColor: 'midnight-gold',
+        privacy: 'public',
+        hostName: 'Baraka',
+      }),
+    /video_url/,
+  );
+
+  // Must NOT create any localStorage room
+  assert.equal(store.getItem('mstar_user_rooms'), null);
+  assert.equal(
+    errors[0],
+    "Could not find the 'video_url' column of 'rooms' in the schema cache",
+  );
+
+  // listRooms returns empty array instead of silent local fallback and emits exact error.message
+  const listed = await service.listRooms();
+  assert.deepEqual(listed, []);
+  assert.equal(
+    errors[1],
+    "Could not find the 'video_url' column of 'rooms' in the schema cache",
+  );
 });
 
 test('row mappers and mergeUniqueMessages deduplicate cleanly', () => {
@@ -357,15 +300,12 @@ test('row mappers and mergeUniqueMessages deduplicate cleanly', () => {
     id: 42,
     name: 'Mkutano',
     description: 'Usiku',
-    color: 'lagoon-teal',
-    is_private: true,
-    invite_code: '987654',
-    host_name: 'Salma',
+    video_url: 'https://example.com/a.mp4',
     created_at: '2027-01-01T12:00:00.000Z',
   });
   assert.equal(room?.id, '42');
-  assert.equal(room?.privacy, 'private');
-  assert.equal(room?.inviteCode, '987654');
+  assert.equal(room?.privacy, 'public');
+  assert.equal(room?.videoUrl, 'https://example.com/a.mp4');
 
   const m1 = mapSupabaseMessageRow(
     { id: 'm1', room_id: '42', sender: 'Salma', text: 'Habari', created_at: '2027-01-01T12:05:00.000Z' },

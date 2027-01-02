@@ -195,6 +195,7 @@ export default function App() {
   const [moviePickerOpen, setMoviePickerOpen] = useState(false);
   const [privateModalOpen, setPrivateModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastNonce, setToastNonce] = useState(0);
 
   // Live WebSocket connection & real origin reachability ping
   const [wsConnected, setWsConnected] = useState(false);
@@ -225,10 +226,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Show Swahili toast whenever a Supabase operation fails and falls back to localStorage
+  // Show exact Supabase error message in toast whenever a Supabase operation fails
   useEffect(() => {
     return roomsService.onError((message) => {
       setToast(message);
+      setToastNonce((n) => n + 1);
     });
   }, []);
 
@@ -284,7 +286,7 @@ export default function App() {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 3000);
     return () => window.clearTimeout(t);
-  }, [toast]);
+  }, [toast, toastNonce]);
 
   useEffect(() => {
     if (wasOnlineRef.current && !isNetworkOnline) {
@@ -1205,7 +1207,7 @@ export default function App() {
         <div
           role="status"
           data-testid="app-toast"
-          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[90] px-3 py-1.5 rounded-full bg-[#1A2742]/95 border border-[#F2C15A]/45 text-xs font-medium text-[#F4F1EA] shadow-lg whitespace-nowrap flex items-center gap-1.5 pointer-events-none"
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[90] max-w-[calc(100vw-2rem)] px-3 py-1.5 rounded-2xl bg-[#1A2742]/95 border border-[#F2C15A]/45 text-xs font-medium text-[#F4F1EA] shadow-lg text-center break-words flex items-center gap-1.5 pointer-events-none"
         >
           <GoldStarBadge title={copy.perkBadgeTitle} />
           <span>{toast}</span>

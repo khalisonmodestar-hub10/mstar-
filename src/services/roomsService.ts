@@ -2,8 +2,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 /**
  * Single data layer for user-created watch rooms and live room chat.
- * Backed by Supabase (`rooms` and `messages` tables + Realtime inserts)
- * with automatic localStorage cache/fallback so the app never crashes offline.
+ * Backed by Supabase (`rooms` and `messages` tables + Realtime inserts).
+ * Rooms are strictly Supabase-only with no localStorage fallback.
  */
 
 export const USER_ROOMS_STORAGE_KEY = 'mstar_user_rooms';
@@ -61,6 +61,7 @@ export interface UserRoom {
   id: string;
   name: string;
   description: string;
+  videoUrl?: string;
   coverColor: string;
   privacy: RoomPrivacy;
   inviteCode?: string;
@@ -72,6 +73,7 @@ export interface UserRoom {
 export interface CreateRoomInput {
   name: string;
   description?: string;
+  videoUrl?: string;
   coverColor: string;
   privacy: RoomPrivacy;
   hostName: string;
@@ -95,6 +97,7 @@ export interface SupabaseRoomRow {
   id: string | number;
   name: string;
   description?: string | null;
+  video_url?: string | null;
   color?: string | null;
   is_private?: boolean | null;
   invite_code?: string | null;
@@ -208,6 +211,10 @@ export function mapSupabaseRoomRow(row: SupabaseRoomRow): UserRoom | null {
     id,
     name,
     description: typeof row.description === 'string' ? row.description.trim() : '',
+    videoUrl:
+      typeof row.video_url === 'string' && row.video_url.trim()
+        ? row.video_url.trim()
+        : undefined,
     coverColor: getCoverOption(
       typeof row.color === 'string' && row.color.trim()
         ? row.color.trim()
@@ -381,15 +388,30 @@ export function createRoomsService(
     errorListeners.add(options.onError);
   }
 
-  function emitError(context: string, err: unknown): void {
-    console.error(`[Mstar Supabase] ${context}:`, err);
+  function extractErrorMessage(err: unknown): string {
+    if (err && typeof err === 'object' && 'message' in err) {
+      const msg = (err as { message?: unknown }).message;
+      if (typeof msg === 'string' && msg.trim()) {
+        return msg.trim();
+      }
+    }
+    if (typeof err === 'string' && err.trim()) {
+      return err.trim();
+    }
+    return SUPABASE_ERROR_MESSAGE_SW;
+  }
+
+  function emitError(err: unknown): string {
+    const message = extractErrorMessage(err);
+    console.error(err);
     for (const listener of errorListeners) {
       try {
-        listener(SUPABASE_ERROR_MESSAGE_SW);
+        listener(message);
       } catch {
         // Ignore listener errors
       }
     }
+    return message;
   }
 
   function onError(listener: RoomsErrorListener): () => void {
@@ -432,34 +454,28 @@ export function createRoomsService(
   }
 
   async function listRooms(): Promise<UserRoom[]> {
-    const unlocked = readUnlockedPrivateIds(storage);
-
-    if (client) {
-      try {
-        const { data, error } = await client
-          .from('rooms')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (error) {
-          throw error;
-        }
-
-        const mapped = (Array.isArray(data) ? data : [])
-          .map((row) => mapSupabaseRoomRow(row as SupabaseRoomRow))
-          .filter((r): r is UserRoom => r !== null);
-
-        // Public rooms show to everyone; private rooms only appear if unlocked with invite_code or created on this device
-        const visible = filterVisibleRooms(mapped, unlocked);
-        writeAllRoomsSync(visible, storage);
-        return visible;
-      } catch (err) {
-        emitError('listRooms', err);
-      }
+    if (!client) {
+      emitError(new Error(SUPABASE_ERROR_MESSAGE_SW));
+      return [];
     }
 
-    // Fallback to localStorage (newest first)
-    return readAllRoomsSync(storage).sort((a, b) => b.createdAt - a.createdAt);
+    const unlocked = readUnlockedPrivateIds(storage);
+    const { data, error } = await client
+      .from('rooms')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      emitError(error);
+      return [];
+    }
+
+    const mapped = (Array.isArray(data) ? data : [])
+      .map((row) => mapSupabaseRoomRow(row as SupabaseRoomRow))
+      .filter((r): r is UserRoom => r !== null);
+
+    // Public rooms show to everyone; private rooms only appear if unlocked with invite_code or created on this device
+    return filterVisibleRooms(mapped, unlocked);
   }
 
   async function createRoom(input: CreateRoomInput): Promise<UserRoom> {
@@ -468,176 +484,120 @@ export function createRoomsService(
       throw new Error('ROOM_NAME_TOO_SHORT');
     }
 
+    if (!client) {
+      const err = new Error(SUPABASE_ERROR_MESSAGE_SW);
+      emitError(err);
+      throw err;
+    }
+
     const description = (input.description ?? '').trim().slice(0, 120);
-    const coverColor = getCoverOption(input.coverColor).id;
-    const isPrivate = input.privacy === 'private';
-    const hostName = input.hostName.trim() || 'Host';
+    const video_url =
+      typeof input.videoUrl === 'string' && input.videoUrl.trim()
+        ? input.videoUrl.trim()
+        : null;
 
-    const existing = readAllRoomsSync(storage);
-    let inviteCode: string | undefined;
-    if (isPrivate) {
-      const usedCodes = new Set(existing.map((r) => r.inviteCode).filter(Boolean));
-      let candidate = generateSixDigitCode();
-      for (let i = 0; i < 10 && usedCodes.has(candidate); i += 1) {
-        candidate = generateSixDigitCode();
-      }
-      inviteCode = candidate;
+    const { data, error } = await client
+      .from('rooms')
+      .insert({ name, description, video_url })
+      .select()
+      .single();
+
+    if (error) {
+      const message = emitError(error);
+      throw new Error(message, { cause: error });
     }
 
-    if (client) {
-      try {
-        const { data, error } = await client
-          .from('rooms')
-          .insert({
-            name,
-            description,
-            color: coverColor,
-            is_private: isPrivate,
-            invite_code: isPrivate ? inviteCode ?? null : null,
-            host_name: hostName,
-          })
-          .select('*')
-          .single();
-
-        if (error) {
-          throw error;
-        }
-
-        const saved = mapSupabaseRoomRow(data as SupabaseRoomRow);
-        if (!saved) {
-          throw new Error('INVALID_SUPABASE_ROOM_ROW');
-        }
-
-        if (saved.privacy === 'private') {
-          markPrivateRoomUnlocked(saved.id);
-        }
-        upsertCachedRoom(saved, storage);
-        return saved;
-      } catch (err) {
-        emitError('createRoom', err);
-      }
+    const saved = mapSupabaseRoomRow(data as SupabaseRoomRow);
+    if (!saved) {
+      const err = new Error('INVALID_SUPABASE_ROOM_ROW');
+      emitError(err);
+      throw err;
     }
 
-    // Fallback localStorage creation so app never crashes
-    const fallbackRoom: UserRoom = {
-      id: `uroom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name,
-      description,
-      coverColor,
-      privacy: input.privacy,
-      inviteCode,
-      hostName,
-      memberCount: 1,
-      createdAt: Date.now(),
-    };
-
-    if (fallbackRoom.privacy === 'private') {
-      markPrivateRoomUnlocked(fallbackRoom.id);
+    if (saved.privacy === 'private') {
+      markPrivateRoomUnlocked(saved.id);
     }
-    writeAllRoomsSync([fallbackRoom, ...existing], storage);
-    return fallbackRoom;
+    return saved;
   }
 
   async function joinRoom(codeOrId: string): Promise<UserRoom | null> {
     const needle = codeOrId.trim();
     if (!needle) return null;
 
+    if (!client) {
+      emitError(new Error(SUPABASE_ERROR_MESSAGE_SW));
+      return null;
+    }
+
     const isSixDigit = isValidSixDigitCode(needle);
     const unlocked = readUnlockedPrivateIds(storage);
 
-    if (client) {
-      try {
-        if (isSixDigit) {
-          const { data, error } = await client
-            .from('rooms')
-            .select('*')
-            .eq('invite_code', needle)
-            .limit(1)
-            .maybeSingle();
-
-          if (error) {
-            throw error;
-          }
-
-          if (data) {
-            const room = mapSupabaseRoomRow(data as SupabaseRoomRow);
-            if (room) {
-              if (room.privacy === 'private') {
-                markPrivateRoomUnlocked(room.id);
-              }
-              upsertCachedRoom(room, storage);
-              return room;
-            }
-          }
-          return null;
-        }
-
+    try {
+      if (isSixDigit) {
         const { data, error } = await client
           .from('rooms')
           .select('*')
-          .eq('id', needle)
+          .eq('invite_code', needle)
           .limit(1)
           .maybeSingle();
 
         if (error) {
-          throw error;
+          emitError(error);
+          return null;
         }
 
         if (data) {
           const room = mapSupabaseRoomRow(data as SupabaseRoomRow);
-          // Private rooms only open with correct invite_code (or if already unlocked on this device)
-          if (room && (room.privacy === 'public' || unlocked.has(room.id))) {
-            upsertCachedRoom(room, storage);
+          if (room) {
+            if (room.privacy === 'private') {
+              markPrivateRoomUnlocked(room.id);
+            }
             return room;
           }
         }
         return null;
-      } catch (err) {
-        emitError('joinRoom', err);
       }
-    }
 
-    // Fallback to localStorage
-    const rooms = readAllRoomsSync(storage);
-    const byCode = rooms.find(
-      (r) => r.privacy === 'private' && r.inviteCode && r.inviteCode === needle,
-    );
-    if (byCode) {
-      markPrivateRoomUnlocked(byCode.id);
-      return byCode;
-    }
+      const { data, error } = await client
+        .from('rooms')
+        .select('*')
+        .eq('id', needle)
+        .limit(1)
+        .maybeSingle();
 
-    const byId = rooms.find((r) => r.id === needle) ?? null;
-    if (byId && byId.privacy === 'private' && !unlocked.has(byId.id) && client) {
+      if (error) {
+        emitError(error);
+        return null;
+      }
+
+      if (data) {
+        const room = mapSupabaseRoomRow(data as SupabaseRoomRow);
+        // Private rooms only open with correct invite_code (or if already unlocked on this device)
+        if (room && (room.privacy === 'public' || unlocked.has(room.id))) {
+          return room;
+        }
+      }
+      return null;
+    } catch (err) {
+      emitError(err);
       return null;
     }
-    return byId;
   }
 
   async function deleteRoom(roomId: string): Promise<boolean> {
-    let deletedRemote = false;
-
-    if (client) {
-      try {
-        const { error } = await client
-          .from('rooms')
-          .delete()
-          .eq('id', roomId);
-
-        if (error) {
-          throw error;
-        }
-        deletedRemote = true;
-      } catch (err) {
-        emitError('deleteRoom', err);
-      }
+    if (!client) {
+      emitError(new Error(SUPABASE_ERROR_MESSAGE_SW));
+      return false;
     }
 
-    const rooms = readAllRoomsSync(storage);
-    const next = rooms.filter((r) => r.id !== roomId);
-    const deletedLocal = next.length !== rooms.length;
-    if (deletedLocal) {
-      writeAllRoomsSync(next, storage);
+    const { error } = await client
+      .from('rooms')
+      .delete()
+      .eq('id', roomId);
+
+    if (error) {
+      emitError(error);
+      return false;
     }
 
     const unlocked = readUnlockedPrivateIds(storage);
@@ -652,7 +612,7 @@ export function createRoomsService(
       // Ignore storage cleanup error
     }
 
-    return deletedRemote || deletedLocal;
+    return true;
   }
 
   async function loadRoomMessages(
@@ -680,7 +640,7 @@ export function createRoomsService(
         writeRoomMessages(roomId, mapped);
         return mapped;
       } catch (err) {
-        emitError('loadRoomMessages', err);
+        emitError(err);
       }
     }
 
@@ -723,7 +683,7 @@ export function createRoomsService(
         writeRoomMessages(roomId, cached);
         return mapped;
       } catch (err) {
-        emitError('sendRoomMessage', err);
+        emitError(err);
       }
     }
 
@@ -779,7 +739,7 @@ export function createRoomsService(
         }
       };
     } catch (err) {
-      emitError('subscribeRoomMessages', err);
+      emitError(err);
       return () => {};
     }
   }
